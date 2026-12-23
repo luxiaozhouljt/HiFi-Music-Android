@@ -3,13 +3,7 @@
     星弦 (XingXian) — Windows 音乐电脑一键部署脚本 (Navidrome + frpc)
 .DESCRIPTION
     在存有本地音乐文件夹的 Windows 电脑上，一键下载配置 Navidrome 音乐服务器与 frpc 加密转发客户端，
-    自动启动后台运行，并可选注册开机自启任务，部署完成后直接在手机「星弦 → 我的 → 设置 → 远程曲库」连接。
-.EXAMPLE
-    # 直接本地运行交互式引导：
-    .\pc-windows-oneclick.ps1
-
-    # 或传入云服务器参数一步到位：
-    .\pc-windows-oneclick.ps1 -MusicFolder "D:\Music" -VpsHost "1.2.3.4" -Token "你的Token"
+    以无 BOM UTF-8 写入 TOML 配置，原生后台静默启动并可选注册开机自启，自动验证端口健康并打印排障日志。
 #>
 param(
     [string]$MusicFolder = "",
@@ -22,6 +16,12 @@ param(
     [string]$MirrorPrefix = "",
     [switch]$SkipAutoStart
 )
+
+function Write-Utf8NoBom {
+    param([string]$Path, [string]$Content)
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($Path, $Content, $utf8NoBom)
+}
 
 function Install-XingXianPC {
     param(
@@ -103,7 +103,7 @@ function Install-XingXianPC {
         Copy-Item $frpExe.FullName (Join-Path $InstallDir "frpc.exe") -Force
     }
 
-    Write-Host "[3/5] 生成配置文件 (navidrome.toml & frpc.toml)..." -ForegroundColor Yellow
+    Write-Host "[3/5] 生成无 BOM 配置文件 (navidrome.toml & frpc.toml)..." -ForegroundColor Yellow
     $musicTomlPath = $MusicFolder -replace '\\', '/'
     $dataTomlPath  = $dataDir -replace '\\', '/'
 
@@ -117,7 +117,7 @@ LogLevel = "info"
 EnableSharing = false
 EnableTranscodingConfig = true
 "@
-    Set-Content -Path (Join-Path $InstallDir "navidrome.toml") -Value $ndConfig -Encoding UTF8
+    Write-Utf8NoBom -Path (Join-Path $InstallDir "navidrome.toml") -Content $ndConfig
 
     $frpcConfig = @"
 serverAddr = "$VpsHost"
@@ -139,68 +139,106 @@ localIP = "127.0.0.1"
 localPort = $LocalNavidromePort
 remotePort = $RemoteMusicPort
 "@
-    Set-Content -Path (Join-Path $InstallDir "frpc.toml") -Value $frpcConfig -Encoding UTF8
+    Write-Utf8NoBom -Path (Join-Path $InstallDir "frpc.toml") -Content $frpcConfig
 
-    # 静默后台启动与停止脚本
-    $startVbs = @"
-Set WshShell = CreateObject("WScript.Shell")
-WshShell.CurrentDirectory = "$InstallDir"
-WshShell.Run "cmd /c navidrome.exe --configfile navidrome.toml >> logs\navidrome.log 2>&1", 0, False
-WshShell.Run "cmd /c frpc.exe -c frpc.toml >> logs\frpc.log 2>&1", 0, False
+    # 原生 PowerShell 后台静默启动器（不依赖可能被 Win11 禁用的 VBScript）
+    $startPs1 = @"
+`$ErrorActionPreference = 'SilentlyContinue'
+`$dir = '$InstallDir'
+`$ndLog = Join-Path `$dir 'logs\navidrome.log'
+`$ndErr = Join-Path `$dir 'logs\navidrome.err.log'
+`$frpLog = Join-Path `$dir 'logs\frpc.log'
+`$frpErr = Join-Path `$dir 'logs\frpc.err.log'
+
+if (-not (Get-Process -Name 'navidrome' -ErrorAction SilentlyContinue)) {
+    Start-Process -FilePath (Join-Path `$dir 'navidrome.exe') ``
+        -ArgumentList '--configfile', 'navidrome.toml' ``
+        -WorkingDirectory `$dir ``
+        -WindowStyle Hidden ``
+        -RedirectStandardOutput `$ndLog ``
+        -RedirectStandardError `$ndErr
+}
+if (-not (Get-Process -Name 'frpc' -ErrorAction SilentlyContinue)) {
+    Start-Process -FilePath (Join-Path `$dir 'frpc.exe') ``
+        -ArgumentList '-c', 'frpc.toml' ``
+        -WorkingDirectory `$dir ``
+        -WindowStyle Hidden ``
+        -RedirectStandardOutput `$frpLog ``
+        -RedirectStandardError `$frpErr
+}
 "@
-    Set-Content -Path (Join-Path $InstallDir "start-silent.vbs") -Value $startVbs -Encoding ASCII
+    Write-Utf8NoBom -Path (Join-Path $InstallDir "start-hidden.ps1") -Content $startPs1
 
     $stopBat = @"
 @echo off
 taskkill /F /IM navidrome.exe >nul 2>&1
 taskkill /F /IM frpc.exe >nul 2>&1
-echo 已停止星弦远程音乐服务。
+echo Stopped XingXian Music Server.
 "@
-    Set-Content -Path (Join-Path $InstallDir "stop.bat") -Value $stopBat -Encoding ASCII
+    Write-Utf8NoBom -Path (Join-Path $InstallDir "stop.bat") -Content $stopBat
 
-    Write-Host "[4/5] 启动后台服务..." -ForegroundColor Yellow
-    Start-Process -FilePath "wscript.exe" -ArgumentList "`"$(Join-Path $InstallDir 'start-silent.vbs')`""
+    Write-Host "[4/5] 启动 Navidrome 与 frpc 后台服务..." -ForegroundColor Yellow
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir "start-hidden.ps1")
 
     if (-not $SkipAutoStart) {
-        Write-Host "[5/5] 注册开机登录自动启动 (计划任务 XingXianMusicServer)..." -ForegroundColor Yellow
+        Write-Host "[5/5] 注册登录自启任务 (XingXianMusicServer)..." -ForegroundColor Yellow
         try {
-            $action = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "`"$(Join-Path $InstallDir 'start-silent.vbs')`""
+            $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'start-hidden.ps1')`""
             $trigger = New-ScheduledTaskTrigger -AtLogOn
             $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
             Register-ScheduledTask -TaskName "XingXianMusicServer" -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
-            Write-Host "  已开启登录自启（如需取消可在任务计划程序中删除 XingXianMusicServer）。" -ForegroundColor Green
+            Write-Host "  已开启登录自启。" -ForegroundColor Green
         } catch {
-            Write-Host "  自动注册开机启动未成功（可手动把 start-silent.vbs 放入启动文件夹 shell:startup）。" -ForegroundColor DarkYellow
+            Write-Host "  自动注册计划任务受限（可手动开机运行 start-hidden.ps1）。" -ForegroundColor DarkYellow
         }
     }
 
     Remove-Item -Recurse -Force $tmpDir -ErrorAction SilentlyContinue
 
-    Start-Sleep -Seconds 2
+    # 轮询健康检查最多 8 秒
     $ok = $false
-    try {
-        $resp = Invoke-WebRequest -Uri "http://127.0.0.1:${LocalNavidromePort}/ping" -UseBasicParsing -TimeoutSec 5
-        if ($resp.StatusCode -eq 200) { $ok = $true }
-    } catch {}
+    for ($i = 0; $i -lt 8; $i++) {
+        Start-Sleep -Seconds 1
+        try {
+            $resp = Invoke-WebRequest -Uri "http://127.0.0.1:${LocalNavidromePort}/ping" -UseBasicParsing -TimeoutSec 2
+            if ($resp.StatusCode -eq 200) { $ok = $true; break }
+        } catch {}
+    }
+
+    $ndProc = Get-Process -Name "navidrome" -ErrorAction SilentlyContinue
+    $frpProc = Get-Process -Name "frpc" -ErrorAction SilentlyContinue
 
     Write-Host ""
-    Write-Host "============================================================" -ForegroundColor Green
-    Write-Host "  部署完成！本地 Navidrome 状态: $(if ($ok) { '运行正常' } else { '启动中，请稍候 5 秒' })" -ForegroundColor Green
-    Write-Host "============================================================" -ForegroundColor Green
-    Write-Host "安装目录      : $InstallDir"
-    Write-Host "停止服务      : 双击 $(Join-Path $InstallDir 'stop.bat')"
-    Write-Host "日志目录      : $logDir"
-    Write-Host ""
-    Write-Host "最后两步即可手机外网听歌：" -ForegroundColor Cyan
-    Write-Host "  1. 在本机浏览器打开 http://127.0.0.1:${LocalNavidromePort} 创建你的管理员账号和密码（Navidrome 会自动扫描 $MusicFolder）；"
-    Write-Host "  2. 手机打开「星弦 → 我的 → 设置 → 远程曲库 → 添加服务器」："
-    Write-Host "     - 类型选择：Navidrome"
-    Write-Host "     - 服务器地址：http://${VpsHost}:${RemoteMusicPort}（若云服务器已配域名 HTTPS 则填 https://你的域名）"
-    Write-Host "     - 填写第 1 步创建的账号与密码 -> 保存即可！"
-    Write-Host "============================================================" -ForegroundColor Green
+    if ($ok) {
+        Write-Host "============================================================" -ForegroundColor Green
+        Write-Host "  部署成功！Navidrome 已监听 http://127.0.0.1:${LocalNavidromePort}" -ForegroundColor Green
+        Write-Host "  frpc 进程状态: $(if ($frpProc) { '运行中' } else { '未运行，请查看 logs\frpc.log' })" -ForegroundColor Green
+        Write-Host "============================================================" -ForegroundColor Green
+        Write-Host "安装目录      : $InstallDir"
+        Write-Host "停止服务      : 双击 $(Join-Path $InstallDir 'stop.bat')"
+        Write-Host ""
+        Write-Host "最后两步即可手机外网听歌：" -ForegroundColor Cyan
+        Write-Host "  1. 在本机浏览器打开 http://127.0.0.1:${LocalNavidromePort} 创建你的管理员账号和密码；"
+        Write-Host "  2. 手机打开「星弦 → 我的 → 设置 → 远程曲库 → 添加服务器」："
+        Write-Host "     - 类型选择：Navidrome"
+        Write-Host "     - 服务器地址：http://${VpsHost}:${RemoteMusicPort}（如有域名 HTTPS 填 https://你的域名）"
+        Write-Host "     - 账号密码填第 1 步创建的即可！"
+        Write-Host "============================================================" -ForegroundColor Green
+    } else {
+        Write-Host "============================================================" -ForegroundColor Red
+        Write-Host "  警告：Navidrome 未能在 127.0.0.1:${LocalNavidromePort} 启动！" -ForegroundColor Red
+        Write-Host "  Navidrome 进程: $(if ($ndProc) { '存在' } else { '已退出' }) | frpc 进程: $(if ($frpProc) { '运行中' } else { '已退出' })" -ForegroundColor Red
+        Write-Host "============================================================" -ForegroundColor Red
+        foreach ($lf in @("logs\navidrome.log", "logs\navidrome.err.log", "logs\frpc.log", "logs\frpc.err.log")) {
+            $full = Join-Path $InstallDir $lf
+            if ((Test-Path $full) -and ((Get-Item $full).Length -gt 0)) {
+                Write-Host "--- $lf ---" -ForegroundColor Yellow
+                Get-Content $full -Tail 20
+            }
+        }
+    }
 }
 
-# 直接执行脚本文件时自动运行；被 irm | iex 导入时等待显式调用 Install-XingXianPC
 if ($MyInvocation.InvocationName -ne '.') {
     if ($VpsHost -or $MusicFolder -or $PSCommandPath) {
         Install-XingXianPC -MusicFolder $MusicFolder -VpsHost $VpsHost -Token $Token -VpsPort $VpsPort -RemoteMusicPort $RemoteMusicPort -LocalNavidromePort $LocalNavidromePort -InstallDir $InstallDir -MirrorPrefix $MirrorPrefix -SkipAutoStart:$SkipAutoStart
