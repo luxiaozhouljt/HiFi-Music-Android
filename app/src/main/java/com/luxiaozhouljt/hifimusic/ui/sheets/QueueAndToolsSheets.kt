@@ -241,19 +241,15 @@ fun QueueBottomSheet(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun AudioToolsBottomSheet(
+fun EqualizerBottomSheet(
     uiState: MusicUiState,
     onDismiss: () -> Unit,
     onSetEqEnabled: (Boolean) -> Unit,
     onSelectEqPreset: (Int) -> Unit,
-    onSetEqBandLevel: (Int, Int) -> Unit,
-    onSetSleepTimer: (SleepTimerMode, Int) -> Unit,
-    onSetSpeed: (Float) -> Unit,
-    onClearCaches: () -> Unit
+    onSetEqBandLevel: (Int, Int) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val eq = uiState.equalizer
-    val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -267,58 +263,68 @@ fun AudioToolsBottomSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text("音效与定时", style = MaterialTheme.typography.titleLarge, color = VinylColors.MistText)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("均衡器", style = MaterialTheme.typography.titleLarge, color = VinylColors.MistText)
+                    eq.unavailableReason?.let {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(it, style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText)
+                    }
+                }
+                Switch(
+                    checked = eq.enabled,
+                    onCheckedChange = onSetEqEnabled,
+                    enabled = eq.isSupported,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = VinylColors.ObsidianBg,
+                        checkedTrackColor = VinylColors.AmberGold
+                    )
+                )
+            }
 
-            // Equalizer
-            Surface(shape = RoundedCornerShape(16.dp), color = VinylColors.ElevatedCard) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("均衡器", style = MaterialTheme.typography.titleMedium, color = VinylColors.MistText)
-                            eq.unavailableReason?.let {
-                                Text(it, style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText)
-                            }
-                        }
-                        Switch(
-                            checked = eq.enabled,
-                            onCheckedChange = onSetEqEnabled,
-                            enabled = eq.isSupported,
-                            colors = SwitchDefaults.colors(checkedThumbColor = VinylColors.ObsidianBg, checkedTrackColor = VinylColors.AmberGold)
+            if (eq.isSupported) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    eq.presets.forEachIndexed { idx, presetName ->
+                        val selected = idx == eq.selectedPresetIndex
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectEqPreset(idx) },
+                            label = { Text(presetName, style = MaterialTheme.typography.labelMedium) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = VinylColors.AmberContainer,
+                                selectedLabelColor = VinylColors.ChampagneGold,
+                                containerColor = VinylColors.ElevatedCard,
+                                labelColor = VinylColors.MutedSlateText
+                            ),
+                            border = null
                         )
                     }
+                }
 
-                    if (eq.isSupported) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            eq.presets.forEachIndexed { idx, presetName ->
-                                val selected = idx == eq.selectedPresetIndex
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { onSelectEqPreset(idx) },
-                                    label = { Text(presetName, style = MaterialTheme.typography.labelMedium) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = VinylColors.AmberContainer,
-                                        selectedLabelColor = VinylColors.ChampagneGold,
-                                        containerColor = VinylColors.SlateCard,
-                                        labelColor = VinylColors.MutedSlateText
-                                    ),
-                                    border = null
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
+                Surface(shape = RoundedCornerShape(16.dp), color = VinylColors.ElevatedCard) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         eq.bands.forEach { band ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(band.label, style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText, modifier = Modifier.width(48.dp))
+                                Text(
+                                    text = band.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = VinylColors.MutedSlateText,
+                                    modifier = Modifier.width(48.dp)
+                                )
                                 Slider(
                                     value = band.levelMb.toFloat(),
                                     onValueChange = { onSetEqBandLevel(band.bandIndex, it.toInt()) },
@@ -342,98 +348,263 @@ fun AudioToolsBottomSheet(
                     }
                 }
             }
+        }
+    }
+}
 
-            // Sleep Timer
-            Surface(shape = RoundedCornerShape(16.dp), color = VinylColors.ElevatedCard) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    val statusText = when (uiState.sleepTimer.mode) {
-                        SleepTimerMode.OFF -> "关闭"
-                        SleepTimerMode.STOP_AFTER_TRACK -> "本首播完后停止"
-                        SleepTimerMode.COUNTDOWN -> {
-                            val m = uiState.sleepTimer.remainingSeconds / 60
-                            val s = uiState.sleepTimer.remainingSeconds % 60
-                            String.format(Locale.US, "%02d:%02d", m, s)
-                        }
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("睡眠定时", style = MaterialTheme.typography.titleMedium, color = VinylColors.MistText)
-                        Text(statusText, style = MaterialTheme.typography.labelMedium, color = VinylColors.AmberGold)
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(
-                            selected = uiState.sleepTimer.mode == SleepTimerMode.OFF,
-                            onClick = { onSetSleepTimer(SleepTimerMode.OFF, 0) },
-                            label = { Text("关闭") },
-                            border = null
-                        )
-                        listOf(15, 30, 45, 60).forEach { min ->
-                            FilterChip(
-                                selected = uiState.sleepTimer.mode == SleepTimerMode.COUNTDOWN &&
-                                    (uiState.sleepTimer.remainingSeconds + 59) / 60 == min,
-                                onClick = { onSetSleepTimer(SleepTimerMode.COUNTDOWN, min) },
-                                label = { Text("${min}分") },
-                                border = null
-                            )
-                        }
-                        FilterChip(
-                            selected = uiState.sleepTimer.mode == SleepTimerMode.STOP_AFTER_TRACK,
-                            onClick = { onSetSleepTimer(SleepTimerMode.STOP_AFTER_TRACK, 0) },
-                            label = { Text("播完本首") },
-                            border = null
-                        )
-                    }
-                }
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun SleepTimerBottomSheet(
+    uiState: MusicUiState,
+    onDismiss: () -> Unit,
+    onSetSleepTimer: (SleepTimerMode, Int) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val statusText = when (uiState.sleepTimer.mode) {
+        SleepTimerMode.OFF -> "未开启"
+        SleepTimerMode.STOP_AFTER_TRACK -> "本首播完后停止"
+        SleepTimerMode.COUNTDOWN -> {
+            val m = uiState.sleepTimer.remainingSeconds / 60
+            val s = uiState.sleepTimer.remainingSeconds % 60
+            "剩余 ${String.format(Locale.US, "%02d:%02d", m, s)}"
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = VinylColors.SlateCard,
+        contentColor = VinylColors.MistText
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("睡眠定时", style = MaterialTheme.typography.titleLarge, color = VinylColors.MistText, modifier = Modifier.weight(1f))
+                Text(statusText, style = MaterialTheme.typography.labelMedium, color = VinylColors.AmberGold)
             }
 
-            // Speed
-            Surface(shape = RoundedCornerShape(16.dp), color = VinylColors.ElevatedCard) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = "倍速 · ${String.format(Locale.US, "%.2gx", uiState.playbackSpeed)}",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = VinylColors.MistText
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val chipColors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = VinylColors.AmberContainer,
+                    selectedLabelColor = VinylColors.ChampagneGold,
+                    containerColor = VinylColors.ElevatedCard,
+                    labelColor = VinylColors.MutedSlateText
+                )
+                FilterChip(
+                    selected = uiState.sleepTimer.mode == SleepTimerMode.OFF,
+                    onClick = { onSetSleepTimer(SleepTimerMode.OFF, 0) },
+                    label = { Text("关闭") },
+                    colors = chipColors,
+                    border = null
+                )
+                listOf(15, 30, 45, 60, 90).forEach { min ->
+                    FilterChip(
+                        selected = uiState.sleepTimer.mode == SleepTimerMode.COUNTDOWN &&
+                            (uiState.sleepTimer.remainingSeconds + 59) / 60 == min,
+                        onClick = { onSetSleepTimer(SleepTimerMode.COUNTDOWN, min) },
+                        label = { Text("${min} 分钟") },
+                        colors = chipColors,
+                        border = null
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        speeds.forEach { spd ->
-                            FilterChip(
-                                selected = kotlin.math.abs(uiState.playbackSpeed - spd) < 0.01f,
-                                onClick = { onSetSpeed(spd) },
-                                label = { Text("${spd}x") },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = VinylColors.AmberContainer,
-                                    selectedLabelColor = VinylColors.ChampagneGold
-                                ),
-                                border = null
-                            )
-                        }
+                }
+                FilterChip(
+                    selected = uiState.sleepTimer.mode == SleepTimerMode.STOP_AFTER_TRACK,
+                    onClick = { onSetSleepTimer(SleepTimerMode.STOP_AFTER_TRACK, 0) },
+                    label = { Text("播完本首停止") },
+                    colors = chipColors,
+                    border = null
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun PlaybackSpeedBottomSheet(
+    uiState: MusicUiState,
+    onDismiss: () -> Unit,
+    onSetSpeed: (Float) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = VinylColors.SlateCard,
+        contentColor = VinylColors.MistText
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("播放倍速", style = MaterialTheme.typography.titleLarge, color = VinylColors.MistText, modifier = Modifier.weight(1f))
+                Text(
+                    text = String.format(Locale.US, "%.2gx", uiState.playbackSpeed),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = VinylColors.AmberGold
+                )
+            }
+
+            Surface(shape = RoundedCornerShape(16.dp), color = VinylColors.ElevatedCard) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Slider(
+                        value = uiState.playbackSpeed,
+                        onValueChange = { raw ->
+                            val snapped = (kotlin.math.round(raw * 20f) / 20f).coerceIn(0.5f, 2.0f)
+                            onSetSpeed(snapped)
+                        },
+                        valueRange = 0.5f..2.0f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = VinylColors.ChampagneGold,
+                            activeTrackColor = VinylColors.AmberGold,
+                            inactiveTrackColor = VinylColors.HairlineBorder
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("0.5x", style = MaterialTheme.typography.labelSmall, color = VinylColors.DimText)
+                        Text("1.0x", style = MaterialTheme.typography.labelSmall, color = VinylColors.DimText)
+                        Text("2.0x", style = MaterialTheme.typography.labelSmall, color = VinylColors.DimText)
                     }
                 }
             }
 
-            // Cache
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                speeds.forEach { spd ->
+                    FilterChip(
+                        selected = kotlin.math.abs(uiState.playbackSpeed - spd) < 0.01f,
+                        onClick = { onSetSpeed(spd) },
+                        label = { Text("${spd}x") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = VinylColors.AmberContainer,
+                            selectedLabelColor = VinylColors.ChampagneGold,
+                            containerColor = VinylColors.ElevatedCard,
+                            labelColor = VinylColors.MutedSlateText
+                        ),
+                        border = null
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CacheManagementBottomSheet(
+    uiState: MusicUiState,
+    onDismiss: () -> Unit,
+    onClearCaches: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = VinylColors.SlateCard,
+        contentColor = VinylColors.MistText
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("缓存空间", style = MaterialTheme.typography.titleLarge, color = VinylColors.MistText, modifier = Modifier.weight(1f))
+                Text(
+                    text = formatMb(uiState.cacheStats.totalBytes),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = VinylColors.AmberGold
+                )
+            }
+
             Surface(shape = RoundedCornerShape(16.dp), color = VinylColors.ElevatedCard) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("缓存空间", style = MaterialTheme.typography.titleMedium, color = VinylColors.MistText)
-                        Text(
-                            text = "音频 ${formatMb(uiState.cacheStats.audioCacheBytes)} · 封面 ${formatMb(uiState.cacheStats.imageCacheBytes)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = VinylColors.MutedSlateText
-                        )
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("离线音频缓存", style = MaterialTheme.typography.bodyLarge, color = VinylColors.MistText)
+                            Text("已缓存 ${uiState.cachedTrackKeys.size} 首远程曲目", style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText)
+                        }
+                        Text(formatMb(uiState.cacheStats.audioCacheBytes), style = MaterialTheme.typography.titleMedium, color = VinylColors.MistText)
                     }
-                    TextButton(onClick = onClearCaches, enabled = !uiState.isClearingCache) {
-                        Icon(Icons.Rounded.DeleteSweep, contentDescription = null, tint = VinylColors.AmberGold, modifier = Modifier.size(17.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(if (uiState.isClearingCache) "清理中" else "清理", color = VinylColors.AmberGold)
+
+                    HorizontalDivider(color = VinylColors.SubtleDivider)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("封面图片缓存", style = MaterialTheme.typography.bodyLarge, color = VinylColors.MistText)
+                            Text("专辑与歌手缩略图", style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText)
+                        }
+                        Text(formatMb(uiState.cacheStats.imageCacheBytes), style = MaterialTheme.typography.titleMedium, color = VinylColors.MistText)
                     }
                 }
+            }
+
+            Button(
+                onClick = onClearCaches,
+                enabled = !uiState.isClearingCache && uiState.cacheStats.totalBytes > 0L,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VinylColors.AmberGold,
+                    contentColor = VinylColors.ObsidianBg,
+                    disabledContainerColor = VinylColors.ElevatedCard,
+                    disabledContentColor = VinylColors.DimText
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+            ) {
+                Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = when {
+                        uiState.isClearingCache -> "清理中…"
+                        uiState.cacheStats.totalBytes <= 0L -> "暂无可清理缓存"
+                        else -> "清理全部缓存"
+                    },
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     }

@@ -45,7 +45,6 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
-import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -53,6 +52,7 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.Button
@@ -130,7 +130,9 @@ fun NowPlayingScreen(
     onCycleMode: () -> Unit,
     onToggleFavorite: (Track) -> Unit,
     onOpenQueue: () -> Unit,
-    onOpenAudioTools: () -> Unit,
+    onOpenEqualizer: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
+    onOpenPlaybackSpeed: () -> Unit,
     onImportLyrics: () -> Unit,
     onCacheCurrentTrack: (Track) -> Unit,
     onRetryError: () -> Unit
@@ -256,11 +258,11 @@ fun NowPlayingScreen(
                         }
                     }
 
-                    IconButton(onClick = onOpenAudioTools, modifier = Modifier.size(38.dp)) {
+                    IconButton(onClick = onOpenPlaybackSpeed, modifier = Modifier.size(38.dp)) {
                         Icon(
-                            imageVector = Icons.Rounded.MoreHoriz,
-                            contentDescription = "音效与定时",
-                            tint = if (uiState.equalizer.enabled || uiState.sleepTimer.isActive) {
+                            imageVector = Icons.Rounded.Speed,
+                            contentDescription = "播放倍速",
+                            tint = if (kotlin.math.abs(uiState.playbackSpeed - 1.0f) > 0.01f) {
                                 VinylColors.AmberGold
                             } else {
                                 VinylColors.MistText.copy(alpha = 0.85f)
@@ -590,7 +592,7 @@ fun NowPlayingScreen(
                     )
                 }
 
-                IconButton(onClick = onOpenAudioTools) {
+                IconButton(onClick = onOpenEqualizer) {
                     Icon(
                         Icons.Rounded.GraphicEq,
                         contentDescription = "均衡器",
@@ -599,7 +601,7 @@ fun NowPlayingScreen(
                     )
                 }
 
-                IconButton(onClick = onOpenAudioTools) {
+                IconButton(onClick = onOpenSleepTimer) {
                     Icon(
                         Icons.Rounded.Bedtime,
                         contentDescription = "睡眠定时",

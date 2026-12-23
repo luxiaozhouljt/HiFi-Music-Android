@@ -86,10 +86,13 @@ import com.luxiaozhouljt.hifimusic.ui.screens.RemoteServersScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.SettingsScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.TrackCollectionScreen
 import com.luxiaozhouljt.hifimusic.ui.sheets.AddToPlaylistDialog
-import com.luxiaozhouljt.hifimusic.ui.sheets.AudioToolsBottomSheet
+import com.luxiaozhouljt.hifimusic.ui.sheets.CacheManagementBottomSheet
+import com.luxiaozhouljt.hifimusic.ui.sheets.EqualizerBottomSheet
 import com.luxiaozhouljt.hifimusic.ui.sheets.ImportPlaylistDialog
 import com.luxiaozhouljt.hifimusic.ui.sheets.LocalScanFilterDialog
+import com.luxiaozhouljt.hifimusic.ui.sheets.PlaybackSpeedBottomSheet
 import com.luxiaozhouljt.hifimusic.ui.sheets.QueueBottomSheet
+import com.luxiaozhouljt.hifimusic.ui.sheets.SleepTimerBottomSheet
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylHiFiTheme
 import com.luxiaozhouljt.hifimusic.viewmodel.MusicViewModel
@@ -161,7 +164,10 @@ private fun XingXianApp(
 
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
-    var showAudioToolsSheet by remember { mutableStateOf(false) }
+    var showEqualizerSheet by remember { mutableStateOf(false) }
+    var showSleepTimerSheet by remember { mutableStateOf(false) }
+    var showPlaybackSpeedSheet by remember { mutableStateOf(false) }
+    var showCacheSheet by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
     var showScanFilterDialog by remember { mutableStateOf(false) }
     var trackToAddToPlaylist by remember { mutableStateOf<Track?>(null) }
@@ -502,9 +508,12 @@ private fun XingXianApp(
                             notificationsEnabled = notificationsEnabled,
                             onBack = ::navigateBackSubPage,
                             onOpenRemoteServers = { openSubPage(SubPage.REMOTE_SERVERS, returnTo = SubPage.SETTINGS) },
-                            onOpenAudioTools = {
+                            onOpenEqualizer = { showEqualizerSheet = true },
+                            onOpenSleepTimer = { showSleepTimerSheet = true },
+                            onOpenPlaybackSpeed = { showPlaybackSpeedSheet = true },
+                            onOpenCacheManagement = {
                                 viewModel.refreshCacheStats()
-                                showAudioToolsSheet = true
+                                showCacheSheet = true
                             },
                             onScanLocal = {
                                 if (uiState.hasLocalPermission) {
@@ -522,7 +531,6 @@ private fun XingXianApp(
                                     openNotificationSettings()
                                 }
                             },
-                            onClearCaches = viewModel::clearAllCaches,
                             onOpenAbout = { openSubPage(SubPage.ABOUT, returnTo = SubPage.SETTINGS) }
                         )
 
@@ -579,10 +587,9 @@ private fun XingXianApp(
                 onCycleMode = viewModel::cyclePlaybackMode,
                 onToggleFavorite = viewModel::toggleFavorite,
                 onOpenQueue = { showQueueSheet = true },
-                onOpenAudioTools = {
-                    viewModel.refreshCacheStats()
-                    showAudioToolsSheet = true
-                },
+                onOpenEqualizer = { showEqualizerSheet = true },
+                onOpenSleepTimer = { showSleepTimerSheet = true },
+                onOpenPlaybackSpeed = { showPlaybackSpeedSheet = true },
                 onImportLyrics = {
                     lyricsFileLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*"))
                 },
@@ -603,15 +610,36 @@ private fun XingXianApp(
         )
     }
 
-    if (showAudioToolsSheet) {
-        AudioToolsBottomSheet(
+    if (showEqualizerSheet) {
+        EqualizerBottomSheet(
             uiState = uiState,
-            onDismiss = { showAudioToolsSheet = false },
+            onDismiss = { showEqualizerSheet = false },
             onSetEqEnabled = viewModel::setEqualizerEnabled,
             onSelectEqPreset = viewModel::selectEqualizerPreset,
-            onSetEqBandLevel = viewModel::setEqualizerBandLevel,
-            onSetSleepTimer = viewModel::setSleepTimer,
-            onSetSpeed = viewModel::setPlaybackSpeed,
+            onSetEqBandLevel = viewModel::setEqualizerBandLevel
+        )
+    }
+
+    if (showSleepTimerSheet) {
+        SleepTimerBottomSheet(
+            uiState = uiState,
+            onDismiss = { showSleepTimerSheet = false },
+            onSetSleepTimer = viewModel::setSleepTimer
+        )
+    }
+
+    if (showPlaybackSpeedSheet) {
+        PlaybackSpeedBottomSheet(
+            uiState = uiState,
+            onDismiss = { showPlaybackSpeedSheet = false },
+            onSetSpeed = viewModel::setPlaybackSpeed
+        )
+    }
+
+    if (showCacheSheet) {
+        CacheManagementBottomSheet(
+            uiState = uiState,
+            onDismiss = { showCacheSheet = false },
             onClearCaches = viewModel::clearAllCaches
         )
     }

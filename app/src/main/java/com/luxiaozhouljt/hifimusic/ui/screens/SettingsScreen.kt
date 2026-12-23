@@ -51,11 +51,13 @@ fun SettingsScreen(
     notificationsEnabled: Boolean,
     onBack: () -> Unit,
     onOpenRemoteServers: () -> Unit,
-    onOpenAudioTools: () -> Unit,
+    onOpenEqualizer: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
+    onOpenPlaybackSpeed: () -> Unit,
+    onOpenCacheManagement: () -> Unit,
     onScanLocal: () -> Unit,
     onOpenScanFilters: () -> Unit,
     onConfigureNotifications: () -> Unit,
-    onClearCaches: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
     val sleepSubtitle = when (uiState.sleepTimer.mode) {
@@ -123,21 +125,21 @@ fun SettingsScreen(
                         icon = Icons.Rounded.GraphicEq,
                         title = "均衡器",
                         value = if (uiState.equalizer.enabled) "已开启" else "关闭",
-                        onClick = onOpenAudioTools
+                        onClick = onOpenEqualizer
                     )
                     HorizontalDivider(color = VinylColors.SubtleDivider, modifier = Modifier.padding(horizontal = 16.dp))
                     SettingsRow(
                         icon = Icons.Rounded.Bedtime,
                         title = "睡眠定时",
                         value = sleepSubtitle,
-                        onClick = onOpenAudioTools
+                        onClick = onOpenSleepTimer
                     )
                     HorizontalDivider(color = VinylColors.SubtleDivider, modifier = Modifier.padding(horizontal = 16.dp))
                     SettingsRow(
                         icon = Icons.Rounded.Speed,
                         title = "播放倍速",
                         value = String.format(Locale.US, "%.2gx", uiState.playbackSpeed),
-                        onClick = onOpenAudioTools
+                        onClick = onOpenPlaybackSpeed
                     )
                     HorizontalDivider(color = VinylColors.SubtleDivider, modifier = Modifier.padding(horizontal = 16.dp))
                     SettingsRow(
@@ -153,9 +155,9 @@ fun SettingsScreen(
                 SettingsGroup(title = "存储与关于") {
                     SettingsRow(
                         icon = Icons.Rounded.DeleteSweep,
-                        title = "清理离线与图片缓存",
+                        title = "缓存空间",
                         value = if (uiState.isClearingCache) "清理中…" else totalCacheMb,
-                        onClick = onClearCaches
+                        onClick = onOpenCacheManagement
                     )
                     HorizontalDivider(color = VinylColors.SubtleDivider, modifier = Modifier.padding(horizontal = 16.dp))
                     SettingsRow(
