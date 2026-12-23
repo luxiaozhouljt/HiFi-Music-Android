@@ -18,7 +18,7 @@ HiFi-Music-Android/
 │   ├── playlist/               # M3U / M3U8 / JSON 歌单解析与导出
 │   ├── queue/                  # 队列状态机（顺序 / 列表循环 / 单曲循环 / 无重复 Fisher-Yates 洗牌 / 插播 / 拖拽重排 / 删除边界）
 │   └── library/                # 曲目去重（保留高音质）、短音频与目录过滤、多字段搜索、防串数据序号守卫
-├── app/                        # Android 原生应用（minSdk 26 / targetSdk 35 / compileSdk 37）
+├── app/                        # Android 原生应用（minSdk 26 / targetSdk 35 / compileSdk 37.1）
 │   ├── data/                   # 内置合规试音曲库、原子落盘状态库 (AtomicFile)、MediaStore 本地扫库
 │   ├── player/                 # MediaSessionService、路由缓存数据源 (SimpleCache)、硬件均衡器 (AudioFX)、睡眠定时
 │   ├── viewmodel/              # 单向不可变 StateFlow、错误细分恢复、持久化与队列同步
