@@ -18,7 +18,7 @@ HiFi-Music-Android/
 │   ├── playlist/               # M3U / M3U8 / JSON 歌单解析与导出
 │   ├── queue/                  # 队列状态机（顺序 / 列表循环 / 单曲循环 / 无重复 Fisher-Yates 洗牌 / 插播 / 拖拽重排 / 删除边界）
 │   └── library/                # 曲目去重（保留高音质）、短音频与目录过滤、多字段搜索、防串数据序号守卫
-├── app/                        # Android 原生应用（minSdk 26 / targetSdk 35 / compileSdk 36）
+├── app/                        # Android 原生应用（minSdk 26 / targetSdk 35 / compileSdk 37）
 │   ├── data/                   # 内置合规试音曲库、原子落盘状态库 (AtomicFile)、MediaStore 本地扫库
 │   ├── player/                 # MediaSessionService、路由缓存数据源 (SimpleCache)、硬件均衡器 (AudioFX)、睡眠定时
 │   ├── viewmodel/              # 单向不可变 StateFlow、错误细分恢复、持久化与队列同步
@@ -35,7 +35,7 @@ HiFi-Music-Android/
 | Jetpack Compose BOM | `androidx.compose:compose-bom` | `2026.12.00` | Apache-2.0 |
 | Coil 3 | `io.coil-kt.coil3:coil-{compose,network-okhttp}` | `3.7.0` | Apache-2.0 |
 | SplashScreen & Palette | `androidx.core:core-splashscreen` / `androidx.palette:palette-ktx` | `1.2.0` / `1.1.0` | Apache-2.0 |
-| Kotlin / AGP / Gradle | Kotlin `2.3.21` / AGP `8.13.2` / Gradle `8.14.9` | Stable | Apache-2.0 |
+| Kotlin / AGP / Gradle | Kotlin `2.3.21` / AGP `9.5.3` / Gradle `9.6.0` | Stable | Apache-2.0 |
 
 ---
 
