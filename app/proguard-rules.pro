@@ -1,0 +1,23 @@
+# Kotlinx Serialization
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.AnnotationsKt
+-keepclassmembers class kotlinx.serialization.json.** {
+    *** Companion;
+}
+-keepclasseswithmembers class kotlinx.serialization.json.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class com.luxiaozhouljt.hifimusic.**$$serializer { *; }
+-keepclassmembers class com.luxiaozhouljt.hifimusic.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.luxiaozhouljt.hifimusic.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+# AndroidX Media3
+-keep class androidx.media3.** { *; }
+-dontwarn androidx.media3.**
+
+# Android AudioFX Equalizer
+-keep class android.media.audiofx.** { *; }

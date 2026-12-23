@@ -1,0 +1,1101 @@
+package com.luxiaozhouljt.hifimusic.viewmodel
+
+import android.app.Application
+import android.content.ComponentName
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.luxiaozhouljt.hifimusic.VinylApplication
+import com.luxiaozhouljt.hifimusic.core.library.LatestTaskRunner
+import com.luxiaozhouljt.hifimusic.core.library.RequestSequenceGuard
+import com.luxiaozhouljt.hifimusic.core.library.TrackLibraryEngine
+import com.luxiaozhouljt.hifimusic.core.lyrics.LrcParser
+import com.luxiaozhouljt.hifimusic.core.model.ParsedLyrics
+import com.luxiaozhouljt.hifimusic.core.model.PlaybackMode
+import com.luxiaozhouljt.hifimusic.core.model.QueueState
+import com.luxiaozhouljt.hifimusic.core.model.Track
+import com.luxiaozhouljt.hifimusic.core.model.UserPlaylist
+import com.luxiaozhouljt.hifimusic.core.playlist.PlaylistParser
+import com.luxiaozhouljt.hifimusic.core.queue.PlaybackQueueEngine
+import com.luxiaozhouljt.hifimusic.data.BuiltInCatalog
+import com.luxiaozhouljt.hifimusic.data.LocalMusicScanner
+import com.luxiaozhouljt.hifimusic.data.PersistedAppState
+import com.luxiaozhouljt.hifimusic.player.AudioCacheHolder
+import com.luxiaozhouljt.hifimusic.player.CacheStats
+import com.luxiaozhouljt.hifimusic.player.EqualizerUiState
+import com.luxiaozhouljt.hifimusic.player.HardwareEqualizerManager
+import com.luxiaozhouljt.hifimusic.player.LiveDecodedAudioMeta
+import com.luxiaozhouljt.hifimusic.player.PlaybackServiceBridge
+import com.luxiaozhouljt.hifimusic.player.SleepTimerMode
+import com.luxiaozhouljt.hifimusic.player.SleepTimerState
+import com.luxiaozhouljt.hifimusic.player.VinylPlaybackService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+enum class PlaybackErrorCategory {
+    NETWORK_OR_MISSING,
+    DECODE_OR_FORMAT,
+    UNKNOWN
+}
+
+data class PlaybackErrorUi(
+    val category: PlaybackErrorCategory,
+    val title: String,
+    val detail: String,
+    val trackKey: String?
+)
+
+data class MusicUiState(
+    val builtInTracks: List<Track> = BuiltInCatalog.tracks,
+    val localTracks: List<Track> = emptyList(),
+    val importedTracks: List<Track> = emptyList(),
+    val allTracks: List<Track> = BuiltInCatalog.tracks,
+    val allDiscoveredFolders: List<String> = emptyList(),
+    val hasLocalPermission: Boolean = false,
+    val isScanningLocal: Boolean = false,
+    val localMinDurationMs: Long = 15_000L,
+    val excludedFolders: Set<String> = emptySet(),
+
+    val queueState: QueueState = QueueState(),
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val playbackSpeed: Float = 1.0f,
+    val playbackError: PlaybackErrorUi? = null,
+    val networkBytesPerSec: Long = 0L,
+    val liveDecodedMeta: LiveDecodedAudioMeta = LiveDecodedAudioMeta(),
+
+    val currentLyrics: ParsedLyrics = ParsedLyrics(),
+    val isLoadingLyrics: Boolean = false,
+
+    val favoriteKeys: Set<String> = emptySet(),
+    val playlists: List<UserPlaylist> = emptyList(),
+
+    val searchQuery: String = "",
+    val searchResults: List<Track> = emptyList(),
+    val isSearching: Boolean = false,
+
+    val equalizer: EqualizerUiState = EqualizerUiState(),
+    val sleepTimer: SleepTimerState = SleepTimerState(),
+    val cacheStats: CacheStats = CacheStats(),
+    val isClearingCache: Boolean = false,
+
+    val bannerMessage: String? = null
+) {
+    val currentTrack: Track? get() = queueState.currentTrack
+
+    val favoriteTracks: List<Track>
+        get() = allTracks.filter { it.stableKey in favoriteKeys }
+}
+
+class MusicViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app = application as VinylApplication
+    private val stateRepo = app.stateRepository
+    private val queueEngine = PlaybackQueueEngine()
+
+    private val searchRunner = LatestTaskRunner<List<Track>>(viewModelScope)
+    private val scanGuard = RequestSequenceGuard()
+    private val lyricGuard = RequestSequenceGuard()
+
+    private var scanJob: Job? = null
+    private var lyricJob: Job? = null
+    private var progressJob: Job? = null
+
+    private var mediaController: MediaController? = null
+    private var persistedCache = PersistedAppState()
+    private var isInternalMediaSync = false
+    private var lastSavedPosMs = 0L
+
+    private val _uiState = MutableStateFlow(
+        MusicUiState(hasLocalPermission = LocalMusicScanner.hasAudioPermission(application))
+    )
+    val uiState: StateFlow<MusicUiState> = _uiState.asStateFlow()
+
+    init {
+        observeServiceBridges()
+        initializeAppAndPlayer()
+    }
+
+    private fun observeServiceBridges() {
+        viewModelScope.launch {
+            HardwareEqualizerManager.state.collect { eq ->
+                _uiState.update { it.copy(equalizer = eq) }
+            }
+        }
+        viewModelScope.launch {
+            PlaybackServiceBridge.sleepTimer.collect { timer ->
+                _uiState.update { it.copy(sleepTimer = timer) }
+            }
+        }
+        viewModelScope.launch {
+            PlaybackServiceBridge.networkBytesPerSec.collect { bps ->
+                _uiState.update { state ->
+                    val effective = if (state.isBuffering && bps > 0L) bps else 0L
+                    state.copy(networkBytesPerSec = effective)
+                }
+            }
+        }
+        viewModelScope.launch {
+            PlaybackServiceBridge.liveDecodedMeta.collect { meta ->
+                _uiState.update { it.copy(liveDecodedMeta = meta) }
+            }
+        }
+    }
+
+    private fun initializeAppAndPlayer() {
+        viewModelScope.launch {
+            val saved = stateRepo.load()
+            persistedCache = saved
+
+            HardwareEqualizerManager.configureSavedSettings(
+                enabled = saved.eqEnabled,
+                presetIndex = saved.eqPresetIndex,
+                bandLevelsMb = saved.eqBandLevelsMb
+            )
+
+            val restoredImported = saved.playlists.flatMap { it.importedTracks }
+            val initialAll = TrackLibraryEngine.deduplicate(BuiltInCatalog.tracks + restoredImported)
+
+            val initialQueueTracks = saved.queueTracks.ifEmpty { BuiltInCatalog.tracks }
+            val startIdx = saved.currentTrackKey?.let { savedKey ->
+                initialQueueTracks.indexOfFirst { it.stableKey == savedKey }.takeIf { it >= 0 }
+            } ?: 0
+
+            val initialQueue = queueEngine.setQueue(
+                tracks = initialQueueTracks,
+                startIndex = startIdx,
+                mode = saved.playbackMode
+            )
+
+            val initialPos = saved.lastPositionMs.coerceAtLeast(0L)
+            val initialDuration = initialQueue.currentTrack?.durationMs ?: 0L
+
+            _uiState.update {
+                it.copy(
+                    importedTracks = restoredImported,
+                    allTracks = initialAll,
+                    searchResults = initialAll,
+                    queueState = initialQueue,
+                    positionMs = initialPos,
+                    durationMs = initialDuration,
+                    playbackSpeed = saved.playbackSpeed.coerceIn(0.5f, 2.0f),
+                    favoriteKeys = saved.favoriteKeys,
+                    playlists = saved.playlists,
+                    localMinDurationMs = saved.localMinDurationMs,
+                    excludedFolders = saved.excludedFolders
+                )
+            }
+
+            initialQueue.currentTrack?.let { loadLyricsFor(it) }
+            refreshCacheStats()
+
+            connectMediaController(
+                initialQueue = initialQueue,
+                restorePositionMs = initialPos,
+                restoreSpeed = saved.playbackSpeed.coerceIn(0.5f, 2.0f)
+            )
+
+            if (LocalMusicScanner.hasAudioPermission(app)) {
+                scanLocalLibrary(showFeedback = false)
+            }
+        }
+    }
+
+    private suspend fun connectMediaController(
+        initialQueue: QueueState,
+        restorePositionMs: Long,
+        restoreSpeed: Float
+    ) {
+        val token = SessionToken(app, ComponentName(app, VinylPlaybackService::class.java))
+        runCatching {
+            val controller = MediaController.Builder(app, token).buildAsync().await()
+            mediaController = controller
+            controller.addListener(controllerListener)
+
+            if (controller.mediaItemCount == 0 && !initialQueue.isEmpty) {
+                // Prepare restored playback context PAUSED — never start loud audio automatically on cold launch.
+                syncQueueToController(
+                    queue = initialQueue,
+                    startPositionMs = restorePositionMs,
+                    playWhenReady = false
+                )
+                controller.setPlaybackParameters(PlaybackParameters(restoreSpeed))
+            } else if (controller.mediaItemCount > 0) {
+                // Reconnect to already-running background playback session seamlessly!
+                syncStateFromRunningController(controller)
+            }
+            startProgressTicker()
+        }
+    }
+
+    private fun syncStateFromRunningController(controller: MediaController) {
+        val mediaId = controller.currentMediaItem?.mediaId
+        val queue = _uiState.value.queueState
+        val matchedIndex = if (mediaId != null) {
+            queue.tracks.indexOfFirst { it.stableKey == mediaId }
+        } else {
+            -1
+        }
+        val updatedQueue = if (matchedIndex >= 0) queueEngine.playAt(queue, matchedIndex) else queue
+        val pos = controller.currentPosition.coerceAtLeast(0L)
+        val dur = controller.duration.takeIf { it > 0L } ?: updatedQueue.currentTrack?.durationMs ?: 0L
+
+        _uiState.update {
+            it.copy(
+                queueState = updatedQueue,
+                isPlaying = controller.isPlaying,
+                isBuffering = controller.playbackState == Player.STATE_BUFFERING,
+                positionMs = pos,
+                durationMs = dur,
+                playbackSpeed = controller.playbackParameters.speed.coerceIn(0.5f, 2.0f),
+                playbackError = null
+            )
+        }
+        updatedQueue.currentTrack?.let { loadLyricsFor(it) }
+    }
+
+    private fun startProgressTicker() {
+        progressJob?.cancel()
+        progressJob = viewModelScope.launch {
+            while (isActive) {
+                val controller = mediaController
+                if (controller != null) {
+                    val pos = controller.currentPosition.coerceAtLeast(0L)
+                    val dur = controller.duration.takeIf { it > 0L }
+                        ?: _uiState.value.currentTrack?.durationMs
+                        ?: 0L
+                    val buffering = controller.playbackState == Player.STATE_BUFFERING
+                    _uiState.update { state ->
+                        if (state.positionMs == pos && state.durationMs == dur && state.isBuffering == buffering) {
+                            state
+                        } else {
+                            state.copy(
+                                positionMs = pos,
+                                durationMs = dur,
+                                isBuffering = buffering,
+                                networkBytesPerSec = if (buffering) state.networkBytesPerSec else 0L
+                            )
+                        }
+                    }
+                    if (controller.isPlaying && kotlin.math.abs(pos - lastSavedPosMs) >= 5_000L) {
+                        lastSavedPosMs = pos
+                        persistPlaybackContextAsync()
+                    }
+                }
+                delay(250L)
+            }
+        }
+    }
+
+    // ==================== Playback Controls ====================
+
+    fun playTracks(tracks: List<Track>, startIndex: Int = 0) {
+        if (tracks.isEmpty()) return
+        val newQueue = queueEngine.setQueue(
+            tracks = tracks,
+            startIndex = startIndex,
+            mode = _uiState.value.queueState.mode
+        )
+        applyQueueChange(newQueue, startPositionMs = 0L, playWhenReady = true)
+    }
+
+    fun playSingleTrack(track: Track, contextList: List<Track> = _uiState.value.allTracks) {
+        val list = if (contextList.any { it.stableKey == track.stableKey }) {
+            contextList
+        } else {
+            listOf(track) + contextList
+        }
+        val idx = list.indexOfFirst { it.stableKey == track.stableKey }.coerceAtLeast(0)
+        playTracks(list, idx)
+    }
+
+    fun playQueueIndex(index: Int) {
+        val current = _uiState.value.queueState
+        if (index !in current.tracks.indices) return
+        val updated = queueEngine.playAt(current, index)
+        applyQueueChange(updated, startPositionMs = 0L, playWhenReady = true)
+    }
+
+    fun togglePlayPause() {
+        val controller = mediaController ?: return
+        if (_uiState.value.playbackError != null) {
+            retryCurrentTrack()
+            return
+        }
+        if (controller.isPlaying) {
+            controller.pause()
+            persistPlaybackContextAsync()
+        } else {
+            if (controller.mediaItemCount == 0 && !_uiState.value.queueState.isEmpty) {
+                syncQueueToController(
+                    queue = _uiState.value.queueState,
+                    startPositionMs = _uiState.value.positionMs,
+                    playWhenReady = true
+                )
+            } else {
+                if (controller.playbackState == Player.STATE_IDLE || controller.playbackState == Player.STATE_ENDED) {
+                    controller.prepare()
+                    if (controller.playbackState == Player.STATE_ENDED) {
+                        controller.seekTo(0L)
+                    }
+                }
+                controller.play()
+            }
+        }
+    }
+
+    fun seekTo(positionMs: Long) {
+        val clamped = positionMs.coerceAtLeast(0L)
+        mediaController?.seekTo(clamped)
+        _uiState.update { it.copy(positionMs = clamped) }
+        lastSavedPosMs = clamped
+        persistPlaybackContextAsync()
+    }
+
+    fun skipNext() {
+        val res = queueEngine.next(_uiState.value.queueState, userInitiated = true)
+        if (res.reachedEnd) {
+            mediaController?.pause()
+            return
+        }
+        applyQueueChange(res.state, startPositionMs = 0L, playWhenReady = true)
+    }
+
+    fun skipPrevious() {
+        val pos = mediaController?.currentPosition ?: _uiState.value.positionMs
+        val res = queueEngine.previous(_uiState.value.queueState, currentPositionMs = pos)
+        if (res.shouldRestartCurrent) {
+            seekTo(0L)
+            mediaController?.play()
+        } else {
+            applyQueueChange(res.state, startPositionMs = 0L, playWhenReady = true)
+        }
+    }
+
+    fun cyclePlaybackMode() {
+        val updated = queueEngine.cycleMode(_uiState.value.queueState)
+        val controller = mediaController
+        val wasPlaying = controller?.isPlaying == true
+        val curPos = controller?.currentPosition?.coerceAtLeast(0L) ?: _uiState.value.positionMs
+        _uiState.update { it.copy(queueState = updated) }
+        syncQueueToController(updated, startPositionMs = curPos, playWhenReady = wasPlaying)
+        persistPlaybackContextAsync()
+    }
+
+    fun enqueueNext(track: Track) {
+        val current = _uiState.value.queueState
+        val updated = queueEngine.enqueueNext(current, track)
+        val controller = mediaController
+        val wasPlaying = controller?.isPlaying == true
+        val curPos = controller?.currentPosition?.coerceAtLeast(0L) ?: _uiState.value.positionMs
+        _uiState.update { it.copy(queueState = updated, bannerMessage = "已添加到下一首播放：${track.title}") }
+        if (current.isEmpty) {
+            syncQueueToController(updated, startPositionMs = 0L, playWhenReady = true)
+        } else {
+            syncQueueToController(updated, startPositionMs = curPos, playWhenReady = wasPlaying)
+        }
+        persistPlaybackContextAsync()
+    }
+
+    fun moveQueueTrack(fromIndex: Int, toIndex: Int) {
+        val current = _uiState.value.queueState
+        val updated = queueEngine.moveTrack(current, fromIndex, toIndex)
+        if (updated == current) return
+        val controller = mediaController
+        val wasPlaying = controller?.isPlaying == true
+        val curPos = controller?.currentPosition?.coerceAtLeast(0L) ?: _uiState.value.positionMs
+        _uiState.update { it.copy(queueState = updated) }
+        syncQueueToController(updated, startPositionMs = curPos, playWhenReady = wasPlaying)
+        persistPlaybackContextAsync()
+    }
+
+    fun removeQueueTrackAt(index: Int) {
+        val current = _uiState.value.queueState
+        val removingCurrent = index == current.currentIndex
+        val updated = queueEngine.removeAt(current, index)
+        val controller = mediaController
+        val wasPlaying = controller?.isPlaying == true
+        val curPos = if (removingCurrent) 0L else (controller?.currentPosition?.coerceAtLeast(0L) ?: _uiState.value.positionMs)
+
+        _uiState.update {
+            it.copy(
+                queueState = updated,
+                positionMs = if (updated.isEmpty || removingCurrent) 0L else it.positionMs,
+                durationMs = updated.currentTrack?.durationMs ?: 0L,
+                playbackError = null
+            )
+        }
+        if (updated.isEmpty) {
+            isInternalMediaSync = true
+            controller?.stop()
+            controller?.clearMediaItems()
+            isInternalMediaSync = false
+            _uiState.update { it.copy(isPlaying = false, isBuffering = false, currentLyrics = ParsedLyrics()) }
+        } else {
+            syncQueueToController(updated, startPositionMs = curPos, playWhenReady = wasPlaying)
+            if (removingCurrent) {
+                updated.currentTrack?.let { loadLyricsFor(it) }
+            }
+        }
+        persistPlaybackContextAsync()
+    }
+
+    fun retryCurrentTrack() {
+        val queue = _uiState.value.queueState
+        if (queue.isEmpty) return
+        _uiState.update { it.copy(playbackError = null) }
+        syncQueueToController(queue, startPositionMs = _uiState.value.positionMs, playWhenReady = true)
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        mediaController?.setPlaybackParameters(PlaybackParameters(clamped))
+        _uiState.update { it.copy(playbackSpeed = clamped) }
+        persistPlaybackContextAsync()
+    }
+
+    // ==================== Favorites & Playlists (Persist-First) ====================
+
+    fun toggleFavorite(track: Track) {
+        viewModelScope.launch {
+            val currentFavs = _uiState.value.favoriteKeys.toMutableSet()
+            val added = if (track.stableKey in currentFavs) {
+                currentFavs.remove(track.stableKey)
+                false
+            } else {
+                currentFavs.add(track.stableKey)
+                true
+            }
+            val nextPersisted = persistedCache.copy(favoriteKeys = currentFavs)
+            stateRepo.save(nextPersisted)
+            persistedCache = nextPersisted
+            _uiState.update {
+                it.copy(
+                    favoriteKeys = currentFavs,
+                    bannerMessage = if (added) "已收藏：${track.title}" else "已取消收藏"
+                )
+            }
+        }
+    }
+
+    fun createPlaylist(rawName: String) {
+        val name = rawName.trim()
+        if (name.isEmpty()) return
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val newPlaylist = UserPlaylist(
+                id = "pl_${UUID.randomUUID().toString().take(8)}",
+                name = name,
+                trackKeys = emptyList(),
+                sourceFormat = "CUSTOM",
+                createdAtMs = now,
+                updatedAtMs = now
+            )
+            val updatedList = listOf(newPlaylist) + _uiState.value.playlists
+            val nextPersisted = persistedCache.copy(playlists = updatedList)
+            stateRepo.save(nextPersisted)
+            persistedCache = nextPersisted
+            _uiState.update { it.copy(playlists = updatedList, bannerMessage = "已创建歌单：$name") }
+        }
+    }
+
+    fun createPlaylistWithTrack(rawName: String, initialTrack: Track) {
+        val name = rawName.trim()
+        if (name.isEmpty()) return
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val newPlaylist = UserPlaylist(
+                id = "pl_${UUID.randomUUID().toString().take(8)}",
+                name = name,
+                trackKeys = listOf(initialTrack.stableKey),
+                importedTracks = listOf(initialTrack),
+                sourceFormat = "CUSTOM",
+                createdAtMs = now,
+                updatedAtMs = now
+            )
+            val updatedList = listOf(newPlaylist) + _uiState.value.playlists
+            val nextPersisted = persistedCache.copy(playlists = updatedList)
+            stateRepo.save(nextPersisted)
+            persistedCache = nextPersisted
+            _uiState.update { it.copy(playlists = updatedList, bannerMessage = "已创建「$name」并加入曲目") }
+        }
+    }
+
+    fun renamePlaylist(playlistId: String, rawNewName: String) {
+        val newName = rawNewName.trim()
+        if (newName.isEmpty()) return
+        viewModelScope.launch {
+            val updatedList = _uiState.value.playlists.map { pl ->
+                if (pl.id == playlistId) pl.copy(name = newName, updatedAtMs = System.currentTimeMillis()) else pl
+            }
+            val nextPersisted = persistedCache.copy(playlists = updatedList)
+            stateRepo.save(nextPersisted)
+            persistedCache = nextPersisted
+            _uiState.update { it.copy(playlists = updatedList, bannerMessage = "歌单已重命名为：$newName") }
+        }
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        viewModelScope.launch {
+            val updatedList = _uiState.value.playlists.filterNot { it.id == playlistId }
+            val nextPersisted = persistedCache.copy(playlists = updatedList)
+            stateRepo.save(nextPersisted)
+            persistedCache = nextPersisted
+            refreshCombinedLibrary(updatedPlaylists = updatedList, message = "已删除歌单")
+        }
+    }
+
+    fun addTrackToPlaylist(playlistId: String, track: Track) {
+        viewModelScope.launch {
+            val updatedList = _uiState.value.playlists.map { pl ->
+                if (pl.id != playlistId) {
+                    pl
+                } else {
+                    val keys = if (track.stableKey in pl.trackKeys) pl.trackKeys else pl.trackKeys + track.stableKey
+                    val extraImported = if (pl.importedTracks.any { it.stableKey == track.stableKey }) {
+                        pl.importedTracks
+                    } else {
+                        pl.importedTracks + track
+                    }
+                    pl.copy(trackKeys = keys, importedTracks = extraImported, updatedAtMs = System.currentTimeMillis())
+                }
+            }
+            val nextPersisted = persistedCache.copy(playlists = updatedList)
+            stateRepo.save(nextPersisted)
+            persistedCache = nextPersisted
+            _uiState.update { it.copy(playlists = updatedList, bannerMessage = "已加入歌单") }
+        }
+    }
+
+    fun removeTrackFromPlaylist(playlistId: String, trackKey: String) {
+        viewModelScope.launch {
+            val updatedList = _uiState.value.playlists.map { pl ->
+                if (pl.id != playlistId) {
+                    pl
+                } else {
+                    pl.copy(
+                        trackKeys = pl.trackKeys.filterNot { it == trackKey },
+                        importedTracks = pl.importedTracks.filterNot { it.stableKey == trackKey },
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                }
+            }
+            val nextPersisted = persistedCache.copy(playlists = updatedList)
+            stateRepo.save(nextPersisted)
+            persistedCache = nextPersisted
+            refreshCombinedLibrary(updatedPlaylists = updatedList, message = "已从歌单移除")
+        }
+    }
+
+    fun importPlaylistFromText(rawContent: String, fallbackName: String = "外部导入歌单") {
+        viewModelScope.launch {
+            val parsed = withContext(Dispatchers.Default) {
+                PlaylistParser.parseAuto(rawContent, fallbackName.ifBlank { "外部导入歌单" })
+            }
+            if (parsed.tracks.isEmpty()) {
+                _uiState.update { it.copy(bannerMessage = "未解析到有效音频地址，请检查 M3U/JSON 或直链格式") }
+                return@launch
+            }
+            val now = System.currentTimeMillis()
+            val newPl = UserPlaylist(
+                id = "imp_${UUID.randomUUID().toString().take(8)}",
+                name = parsed.name,
+                trackKeys = parsed.tracks.map { it.stableKey },
+                importedTracks = parsed.tracks,
+                sourceFormat = parsed.format,
+                createdAtMs = now,
+                updatedAtMs = now
+            )
+            val updatedList = listOf(newPl) + _uiState.value.playlists
+            val nextPersisted = persistedCache.copy(playlists = updatedList)
+            // Persist first, then immediately update immutable StateFlow in-place!
+            stateRepo.save(nextPersisted)
+            persistedCache = nextPersisted
+            refreshCombinedLibrary(
+                updatedPlaylists = updatedList,
+                message = "已导入「${parsed.name}」（${parsed.tracks.size} 首）"
+            )
+        }
+    }
+
+    fun importPlaylistFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val (content, displayName) = withContext(Dispatchers.IO) {
+                val text = runCatching {
+                    app.contentResolver.openInputStream(uri)?.use { stream ->
+                        LrcParser.decodeBytes(stream.readBytes())
+                    }
+                }.getOrNull().orEmpty()
+                val name = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')
+                    ?.ifBlank { "文件歌单" } ?: "文件歌单"
+                text to name
+            }
+            importPlaylistFromText(content, displayName)
+        }
+    }
+
+    fun resolvePlaylistTracks(playlist: UserPlaylist): List<Track> {
+        val lookup = (_uiState.value.allTracks + playlist.importedTracks).associateBy { it.stableKey }
+        val fromKeys = playlist.trackKeys.mapNotNull { lookup[it] }
+        return if (fromKeys.isNotEmpty()) {
+            TrackLibraryEngine.deduplicate(fromKeys)
+        } else {
+            TrackLibraryEngine.deduplicate(playlist.importedTracks)
+        }
+    }
+
+    // ==================== Local Library Scan & Filters ====================
+
+    fun onPermissionResult(granted: Boolean) {
+        _uiState.update { it.copy(hasLocalPermission = granted) }
+        if (granted) {
+            scanLocalLibrary(showFeedback = true)
+        } else {
+            _uiState.update { it.copy(bannerMessage = "未授予音频读取权限，您仍可畅听内置臻选或导入外部歌单") }
+        }
+    }
+
+    fun scanLocalLibrary(showFeedback: Boolean = true) {
+        scanJob?.cancel()
+        val token = scanGuard.nextToken()
+        val hasPerm = LocalMusicScanner.hasAudioPermission(app)
+        _uiState.update { it.copy(hasLocalPermission = hasPerm, isScanningLocal = true) }
+
+        scanJob = viewModelScope.launch {
+            try {
+                val state = _uiState.value
+                val result = LocalMusicScanner.scanLocalAudio(
+                    context = app,
+                    minDurationMs = state.localMinDurationMs,
+                    excludedFolders = state.excludedFolders
+                )
+                if (!scanGuard.isCurrent(token)) return@launch
+
+                val merged = TrackLibraryEngine.deduplicate(
+                    BuiltInCatalog.tracks + result.tracks + _uiState.value.importedTracks
+                )
+                val msg = when {
+                    result.permissionMissing -> if (showFeedback) "请先授予本地音频访问权限" else null
+                    showFeedback -> "扫描完成：共发现 ${result.tracks.size} 首本地曲目"
+                    else -> null
+                }
+
+                _uiState.update { cur ->
+                    val refreshedSearch = if (cur.searchQuery.isBlank()) {
+                        merged
+                    } else {
+                        TrackLibraryEngine.search(merged, cur.searchQuery)
+                    }
+                    cur.copy(
+                        localTracks = result.tracks,
+                        allTracks = merged,
+                        allDiscoveredFolders = result.allDiscoveredFolders,
+                        searchResults = refreshedSearch,
+                        hasLocalPermission = !result.permissionMissing,
+                        bannerMessage = msg ?: cur.bannerMessage
+                    )
+                }
+            } catch (_: Throwable) {
+                if (scanGuard.isCurrent(token) && showFeedback) {
+                    _uiState.update { it.copy(bannerMessage = "本地扫描遇到异常，请稍后重试") }
+                }
+            } finally {
+                if (scanGuard.isCurrent(token)) {
+                    _uiState.update { it.copy(isScanningLocal = false) }
+                }
+            }
+        }
+    }
+
+    fun updateLocalMinDuration(minDurationMs: Long) {
+        viewModelScope.launch {
+            val safeMs = minDurationMs.coerceAtLeast(0L)
+            val nextPersisted = persistedCache.copy(localMinDurationMs = safeMs)
+            stateRepo.save(nextPersisted)
+            persistedCache = nextPersisted
+            _uiState.update { it.copy(localMinDurationMs = safeMs) }
+            scanLocalLibrary(showFeedback = false)
+        }
+    }
+
+    fun toggleExcludedFolder(folderName: String) {
+        viewModelScope.launch {
+            val nextSet = _uiState.value.excludedFolders.toMutableSet()
+            if (folderName in nextSet) nextSet.remove(folderName) else nextSet.add(folderName)
+            val nextPersisted = persistedCache.copy(excludedFolders = nextSet)
+            stateRepo.save(nextPersisted)
+            persistedCache = nextPersisted
+            _uiState.update { it.copy(excludedFolders = nextSet) }
+            scanLocalLibrary(showFeedback = false)
+        }
+    }
+
+    // ==================== Multi-Field Search (Cancellable + Sequence Guard) ====================
+
+    fun updateSearchQuery(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+        val snapshot = _uiState.value.allTracks
+        searchRunner.submit(
+            onLoadingChanged = { loading -> _uiState.update { it.copy(isSearching = loading) } },
+            block = {
+                withContext(Dispatchers.Default) {
+                    if (query.isNotBlank()) delay(45L)
+                    TrackLibraryEngine.search(snapshot, query)
+                }
+            },
+            onSuccess = { results ->
+                _uiState.update { it.copy(searchResults = results) }
+            },
+            onError = {
+                _uiState.update { it.copy(searchResults = snapshot) }
+            }
+        )
+    }
+
+    // ==================== Lyrics ====================
+
+    private fun loadLyricsFor(track: Track) {
+        lyricJob?.cancel()
+        val token = lyricGuard.nextToken()
+        _uiState.update { it.copy(isLoadingLyrics = true) }
+
+        lyricJob = viewModelScope.launch {
+            try {
+                val parsed = LocalMusicScanner.loadLyricsForTrack(
+                    context = app,
+                    track = track,
+                    customLyricsByTrackKey = persistedCache.customLyricsByTrackKey
+                )
+                if (lyricGuard.isCurrent(token)) {
+                    _uiState.update { it.copy(currentLyrics = parsed) }
+                }
+            } catch (_: Throwable) {
+                if (lyricGuard.isCurrent(token)) {
+                    _uiState.update { it.copy(currentLyrics = ParsedLyrics()) }
+                }
+            } finally {
+                if (lyricGuard.isCurrent(token)) {
+                    _uiState.update { it.copy(isLoadingLyrics = false) }
+                }
+            }
+        }
+    }
+
+    fun importLyricsFileForCurrentTrack(uri: Uri) {
+        val current = _uiState.value.currentTrack ?: return
+        viewModelScope.launch {
+            val decoded = withContext(Dispatchers.IO) {
+                runCatching {
+                    app.contentResolver.openInputStream(uri)?.use { stream ->
+                        LrcParser.decodeBytes(stream.readBytes())
+                    }
+                }.getOrNull().orEmpty()
+            }
+            val parsed = LrcParser.parse(decoded)
+            if (parsed.isEmpty) {
+                _uiState.update { it.copy(bannerMessage = "未检测到有效时间轴 LRC 歌词") }
+                return@launch
+            }
+            val updatedMap = persistedCache.customLyricsByTrackKey + (current.stableKey to decoded)
+            val nextPersisted = persistedCache.copy(customLyricsByTrackKey = updatedMap)
+            stateRepo.save(nextPersisted)
+            persistedCache = nextPersisted
+            _uiState.update { it.copy(currentLyrics = parsed, bannerMessage = "已绑定歌词（共 ${parsed.lines.size} 句）") }
+        }
+    }
+
+    // ==================== Equalizer, Sleep Timer & Real Cache ====================
+
+    fun setEqualizerEnabled(enabled: Boolean) {
+        HardwareEqualizerManager.setEnabled(enabled)
+        persistEqualizerState()
+    }
+
+    fun selectEqualizerPreset(presetIndex: Int) {
+        HardwareEqualizerManager.selectPreset(presetIndex)
+        persistEqualizerState()
+    }
+
+    fun setEqualizerBandLevel(bandIndex: Int, levelMb: Int) {
+        HardwareEqualizerManager.setBandLevel(bandIndex, levelMb)
+        persistEqualizerState()
+    }
+
+    private fun persistEqualizerState() {
+        viewModelScope.launch {
+            val eq = HardwareEqualizerManager.state.value
+            val nextPersisted = persistedCache.copy(
+                eqEnabled = eq.enabled,
+                eqPresetIndex = eq.selectedPresetIndex,
+                eqBandLevelsMb = eq.bands.map { it.levelMb }
+            )
+            stateRepo.save(nextPersisted)
+            persistedCache = nextPersisted
+        }
+    }
+
+    fun setSleepTimer(mode: SleepTimerMode, minutes: Int = 0) {
+        PlaybackServiceBridge.requestSleepTimer(mode, minutes)
+        val msg = when (mode) {
+            SleepTimerMode.OFF -> "已关闭睡眠定时"
+            SleepTimerMode.STOP_AFTER_TRACK -> "已设定：播完当前曲目后停止"
+            SleepTimerMode.COUNTDOWN -> "已设定：${minutes} 分钟后停止播放"
+        }
+        _uiState.update { it.copy(bannerMessage = msg) }
+    }
+
+    fun refreshCacheStats() {
+        viewModelScope.launch {
+            val stats = AudioCacheHolder.computeCacheStats(app)
+            _uiState.update { it.copy(cacheStats = stats) }
+        }
+    }
+
+    fun clearAllCaches() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isClearingCache = true) }
+            try {
+                val updatedStats = AudioCacheHolder.clearAllCaches(app)
+                _uiState.update {
+                    it.copy(
+                        cacheStats = updatedStats,
+                        bannerMessage = "已清理音频与封面缓存"
+                    )
+                }
+            } finally {
+                _uiState.update { it.copy(isClearingCache = false) }
+            }
+        }
+    }
+
+    fun consumeBannerMessage() {
+        _uiState.update { it.copy(bannerMessage = null) }
+    }
+
+    // ==================== Internal Sync Helpers ====================
+
+    private fun refreshCombinedLibrary(updatedPlaylists: List<UserPlaylist>, message: String? = null) {
+        val imported = updatedPlaylists.flatMap { it.importedTracks }
+        val merged = TrackLibraryEngine.deduplicate(
+            BuiltInCatalog.tracks + _uiState.value.localTracks + imported
+        )
+        _uiState.update { cur ->
+            val refreshedSearch = if (cur.searchQuery.isBlank()) {
+                merged
+            } else {
+                TrackLibraryEngine.search(merged, cur.searchQuery)
+            }
+            cur.copy(
+                playlists = updatedPlaylists,
+                importedTracks = imported,
+                allTracks = merged,
+                searchResults = refreshedSearch,
+                bannerMessage = message ?: cur.bannerMessage
+            )
+        }
+    }
+
+    private fun applyQueueChange(newQueue: QueueState, startPositionMs: Long, playWhenReady: Boolean) {
+        val previousKey = _uiState.value.currentTrack?.stableKey
+        _uiState.update {
+            it.copy(
+                queueState = newQueue,
+                positionMs = startPositionMs,
+                durationMs = newQueue.currentTrack?.durationMs ?: 0L,
+                playbackError = null
+            )
+        }
+        syncQueueToController(newQueue, startPositionMs, playWhenReady)
+        val nextTrack = newQueue.currentTrack
+        if (nextTrack != null && nextTrack.stableKey != previousKey) {
+            loadLyricsFor(nextTrack)
+        }
+        persistPlaybackContextAsync()
+    }
+
+    private fun syncQueueToController(
+        queue: QueueState,
+        startPositionMs: Long,
+        playWhenReady: Boolean
+    ) {
+        val controller = mediaController ?: return
+        if (queue.isEmpty) return
+
+        val orderedTracks: List<Track>
+        val targetIndex: Int
+        if (queue.mode == PlaybackMode.SHUFFLE && queue.shuffleOrder.size == queue.tracks.size) {
+            orderedTracks = queue.shuffleOrder.map { queue.tracks[it] }
+            targetIndex = queue.shufflePosition.coerceIn(0, orderedTracks.lastIndex)
+        } else {
+            orderedTracks = queue.tracks
+            targetIndex = queue.currentIndex.coerceIn(0, orderedTracks.lastIndex)
+        }
+
+        val mediaItems = orderedTracks.map { track ->
+            val metadata = MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setArtist(track.artist)
+                .setAlbumTitle(track.album)
+                .apply {
+                    track.artworkUri?.let { setArtworkUri(Uri.parse(it)) }
+                }
+                .build()
+
+            MediaItem.Builder()
+                .setMediaId(track.stableKey)
+                .setUri(Uri.parse(track.uri))
+                .setMediaMetadata(metadata)
+                .build()
+        }
+
+        isInternalMediaSync = true
+        try {
+            controller.shuffleModeEnabled = false
+            controller.repeatMode = when (queue.mode) {
+                PlaybackMode.SEQUENTIAL -> Player.REPEAT_MODE_OFF
+                PlaybackMode.REPEAT_ALL, PlaybackMode.SHUFFLE -> Player.REPEAT_MODE_ALL
+                PlaybackMode.REPEAT_ONE -> Player.REPEAT_MODE_ONE
+            }
+            controller.setMediaItems(mediaItems, targetIndex, startPositionMs.coerceAtLeast(0L))
+            controller.prepare()
+            controller.playWhenReady = playWhenReady
+        } finally {
+            isInternalMediaSync = false
+        }
+    }
+
+    private fun persistPlaybackContextAsync() {
+        val state = _uiState.value
+        val snapshot = persistedCache.copy(
+            queueTracks = state.queueState.tracks,
+            currentTrackKey = state.currentTrack?.stableKey,
+            lastPositionMs = state.positionMs,
+            playbackMode = state.queueState.mode,
+            playbackSpeed = state.playbackSpeed
+        )
+        persistedCache = snapshot
+        viewModelScope.launch {
+            runCatching { stateRepo.save(snapshot) }
+        }
+    }
+
+    private val controllerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            _uiState.update { it.copy(isPlaying = isPlaying) }
+            if (!isPlaying) {
+                persistPlaybackContextAsync()
+            }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            val buffering = playbackState == Player.STATE_BUFFERING
+            _uiState.update {
+                it.copy(
+                    isBuffering = buffering,
+                    networkBytesPerSec = if (buffering) it.networkBytesPerSec else 0L
+                )
+            }
+            if (playbackState == Player.STATE_READY) {
+                refreshCacheStats()
+            }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (isInternalMediaSync || mediaItem == null) return
+            val targetKey = mediaItem.mediaId
+            val current = _uiState.value.queueState
+            val queueIdx = current.tracks.indexOfFirst { it.stableKey == targetKey }
+            if (queueIdx >= 0 && queueIdx != current.currentIndex) {
+                val updated = queueEngine.playAt(current, queueIdx)
+                _uiState.update {
+                    it.copy(
+                        queueState = updated,
+                        positionMs = 0L,
+                        durationMs = updated.currentTrack?.durationMs ?: 0L,
+                        playbackError = null
+                    )
+                }
+                updated.currentTrack?.let { loadLyricsFor(it) }
+                persistPlaybackContextAsync()
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            PlaybackServiceBridge.resetNetworkSpeed()
+            val category = when (error.errorCode) {
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+                PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+                PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE,
+                PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED,
+                PlaybackException.ERROR_CODE_IO_NO_PERMISSION,
+                PlaybackException.ERROR_CODE_IO_UNSPECIFIED -> PlaybackErrorCategory.NETWORK_OR_MISSING
+
+                PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+                PlaybackException.ERROR_CODE_DECODING_FAILED,
+                PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+                PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+                PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+                PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED -> PlaybackErrorCategory.DECODE_OR_FORMAT
+
+                else -> PlaybackErrorCategory.UNKNOWN
+            }
+
+            val (title, detail) = when (category) {
+                PlaybackErrorCategory.NETWORK_OR_MISSING ->
+                    "音频源不可达或文件已移除" to "请检查网络连接、源地址有效性，或确认本地文件未被删除（${error.errorCodeName}）"
+                PlaybackErrorCategory.DECODE_OR_FORMAT ->
+                    "音频格式解码失败" to "当前轨道编码不受系统解码器支持或文件受损（${error.errorCodeName}）"
+                PlaybackErrorCategory.UNKNOWN ->
+                    "播放遇到异常" to (error.localizedMessage ?: error.errorCodeName)
+            }
+
+            _uiState.update {
+                it.copy(
+                    isPlaying = false,
+                    isBuffering = false,
+                    networkBytesPerSec = 0L,
+                    playbackError = PlaybackErrorUi(
+                        category = category,
+                        title = title,
+                        detail = detail,
+                        trackKey = it.currentTrack?.stableKey
+                    )
+                )
+            }
+        }
+    }
+
+    override fun onCleared() {
+        persistPlaybackContextAsync()
+        progressJob?.cancel()
+        scanJob?.cancel()
+        lyricJob?.cancel()
+        mediaController?.removeListener(controllerListener)
+        mediaController?.release()
+        mediaController = null
+        super.onCleared()
+    }
+}

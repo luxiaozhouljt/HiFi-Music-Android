@@ -1,0 +1,190 @@
+package com.luxiaozhouljt.hifimusic.core.library
+
+import com.luxiaozhouljt.hifimusic.core.model.AudioQualityResolver
+import com.luxiaozhouljt.hifimusic.core.model.AudioQualityTier
+import com.luxiaozhouljt.hifimusic.core.model.Track
+import com.luxiaozhouljt.hifimusic.core.model.TrackSourceType
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TrackLibraryAndGuardTest {
+
+    @Test
+    fun `quality badges strictly reflect real track metadata without inflating low bitrates`() {
+        val lowMp3 = AudioQualityResolver.resolve("audio/mpeg", "https://a/b.mp3", sampleRateHz = 44100, bitDepth = 16, bitrateKbps = 128)
+        assertEquals(AudioQualityTier.STANDARD_LOSSY, lowMp3.tier)
+        assertEquals("MP3 · 128k", lowMp3.badgeText)
+
+        val mp320 = AudioQualityResolver.resolve("audio/mpeg", "https://a/b.mp3", bitrateKbps = 320)
+        assertEquals(AudioQualityTier.HQ_320, mp320.tier)
+        assertEquals("320kbps", mp320.badgeText)
+
+        val cdFlac = AudioQualityResolver.resolve("audio/flac", "https://a/b.flac", sampleRateHz = 44100, bitDepth = 16, bitrateKbps = 900)
+        assertEquals(AudioQualityTier.LOSSLESS_FLAC, cdFlac.tier)
+        assertEquals("FLAC", cdFlac.badgeText)
+
+        val hiResFlac = AudioQualityResolver.resolve("audio/flac", "https://a/b.flac", sampleRateHz = 48000, bitDepth = 24, bitrateKbps = 1373)
+        assertEquals(AudioQualityTier.HI_RES, hiResFlac.tier)
+        assertEquals("Hi-Res", hiResFlac.badgeText)
+
+        val stdWav = AudioQualityResolver.resolve("audio/wav", "android.resource://app/raw/clip.wav", sampleRateHz = 24000, bitDepth = 16, bitrateKbps = 768)
+        assertEquals(AudioQualityTier.LOSSLESS_WAV, stdWav.tier)
+        assertEquals("WAV", stdWav.badgeText)
+    }
+
+    @Test
+    fun `deduplicate keeps higher quality audio and ensures unique compose stable keys`() {
+        val mp3Copy = Track(
+            id = "dup",
+            title = "Morning Mood",
+            artist = "Edvard Grieg",
+            album = "Peer Gynt",
+            uri = "https://example.org/morning.mp3",
+            durationMs = 229_000L,
+            mimeType = "audio/mpeg",
+            bitrateKbps = 191,
+            sourceType = TrackSourceType.BUILT_IN_STREAM
+        )
+        val flacCopy = Track(
+            id = "dup",
+            title = "Morning Mood",
+            artist = "Edvard Grieg",
+            album = "Peer Gynt",
+            uri = "https://example.org/morning.flac",
+            durationMs = 229_200L,
+            mimeType = "audio/flac",
+            sampleRateHz = 48000,
+            bitDepth = 24,
+            bitrateKbps = 1373,
+            sourceType = TrackSourceType.BUILT_IN_STREAM
+        )
+        val distinctSameId = Track(
+            id = "dup",
+            title = "Aria",
+            artist = "J. S. Bach",
+            album = "Goldberg",
+            uri = "https://example.org/aria.flac",
+            durationMs = 292_000L,
+            mimeType = "audio/flac",
+            sampleRateHz = 44100,
+            bitDepth = 24,
+            sourceType = TrackSourceType.BUILT_IN_STREAM
+        )
+
+        val deduped = TrackLibraryEngine.deduplicate(listOf(mp3Copy, flacCopy, distinctSameId))
+        assertEquals(2, deduped.size)
+        assertEquals("Hi-Res", deduped[0].qualityInfo.badgeText)
+        assertEquals(deduped.size, deduped.map { it.stableKey }.toSet().size)
+    }
+
+    @Test
+    fun `filters short local notifications and excluded folders while keeping built-in tracks`() {
+        val shortLocal = Track(
+            id = "s1", title = "Ding", artist = "System", album = "Alerts",
+            uri = "content://media/1", durationMs = 4_000L,
+            sourceType = TrackSourceType.LOCAL_MEDIA_STORE, folderName = "Notifications"
+        )
+        val excludedLocal = Track(
+            id = "s2", title = "Call Recording", artist = "Phone", album = "Calls",
+            uri = "content://media/2", durationMs = 65_000L,
+            sourceType = TrackSourceType.LOCAL_MEDIA_STORE, folderName = "Recordings"
+        )
+        val validLocal = Track(
+            id = "s3", title = "Moonlight", artist = "Beethoven", album = "Sonatas",
+            uri = "content://media/3", durationMs = 310_000L,
+            sourceType = TrackSourceType.LOCAL_MEDIA_STORE, folderName = "Music"
+        )
+        val builtIn = Track(
+            id = "b1", title = "Prelude", artist = "VinylHiFi", album = "Session",
+            uri = "android.resource://app/raw/prelude", durationMs = 12_000L,
+            sourceType = TrackSourceType.BUILT_IN_OFFLINE, folderName = "BuiltIn"
+        )
+
+        val filtered = TrackLibraryEngine.filterLocalTracks(
+            tracks = listOf(shortLocal, excludedLocal, validLocal, builtIn),
+            minDurationMs = 15_000L,
+            excludedFolders = setOf("recordings")
+        )
+        assertEquals(listOf("s3", "b1"), filtered.map { it.id })
+    }
+
+    @Test
+    fun `multi-field multi-token search matches title, artist, format, and folder`() {
+        val tracks = listOf(
+            Track(
+                id = "1", title = "Goldberg Variations Aria", artist = "Johann Sebastian Bach",
+                album = "Keyboard Works", uri = "https://a/1.flac",
+                mimeType = "audio/flac", sampleRateHz = 44100, bitDepth = 24,
+                folderName = "Classical", sourceType = TrackSourceType.BUILT_IN_STREAM
+            ),
+            Track(
+                id = "2", title = "Marriage of Figaro", artist = "Wolfgang Amadeus Mozart",
+                album = "Overtures", uri = "https://a/2.mp3",
+                mimeType = "audio/mpeg", bitrateKbps = 201,
+                folderName = "Opera", sourceType = TrackSourceType.BUILT_IN_STREAM
+            )
+        )
+
+        val flacBach = TrackLibraryEngine.search(tracks, "bach hi-res")
+        assertEquals(listOf("1"), flacBach.map { it.id })
+
+        val operaMp3 = TrackLibraryEngine.search(tracks, "opera mp3")
+        assertEquals(listOf("2"), operaMp3.map { it.id })
+
+        assertTrue(TrackLibraryEngine.search(tracks, "nonexistent").isEmpty())
+    }
+
+    @Test
+    fun `request sequence guard and latest task runner prevent stale data overwrite and reset loading on error`() = runTest {
+        val guard = RequestSequenceGuard()
+        val t1 = guard.nextToken()
+        val t2 = guard.nextToken()
+        assertFalse(guard.isCurrent(t1))
+        assertTrue(guard.isCurrent(t2))
+
+        val runner = LatestTaskRunner<String>(this)
+        val results = mutableListOf<String>()
+        val loadingStates = mutableListOf<Boolean>()
+
+        // Slow request 1 followed immediately by fast request 2
+        runner.submit(
+            onLoadingChanged = { loadingStates += it },
+            block = {
+                delay(500)
+                "stale_tab_1"
+            },
+            onSuccess = { results += it }
+        )
+        runner.submit(
+            onLoadingChanged = { loadingStates += it },
+            block = {
+                delay(50)
+                "fresh_tab_2"
+            },
+            onSuccess = { results += it }
+        )
+
+        advanceUntilIdle()
+        assertEquals(listOf("fresh_tab_2"), results)
+        assertFalse(loadingStates.last())
+
+        // Error path must also reset loading cleanly
+        var caught = false
+        runner.submit(
+            onLoadingChanged = { loadingStates += it },
+            block = { throw IllegalStateException("disk error") },
+            onSuccess = { results += it },
+            onError = { caught = true }
+        )
+        advanceUntilIdle()
+        assertTrue(caught)
+        assertFalse(loadingStates.last())
+    }
+}

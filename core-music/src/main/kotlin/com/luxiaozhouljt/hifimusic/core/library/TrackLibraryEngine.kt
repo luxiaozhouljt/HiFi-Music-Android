@@ -1,0 +1,206 @@
+package com.luxiaozhouljt.hifimusic.core.library
+
+import com.luxiaozhouljt.hifimusic.core.model.Track
+import com.luxiaozhouljt.hifimusic.core.model.TrackSourceType
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
+
+object TrackLibraryEngine {
+
+    /**
+     * Deduplicates tracks by normalized URI first, then by normalized (title, artist, durationBucket).
+     * When duplicates exist, keeps the higher-quality audio version (e.g. Hi-Res/FLAC over MP3).
+     * Guarantees every returned track has a distinct [Track.stableKey] safe for Compose LazyColumn keys.
+     */
+    fun deduplicate(tracks: List<Track>): List<Track> {
+        if (tracks.isEmpty()) return emptyList()
+
+        val byUri = LinkedHashMap<String, Track>()
+        for (track in tracks) {
+            val uriKey = track.uri.trim().lowercase(Locale.ROOT)
+            val existing = byUri[uriKey]
+            if (existing == null || isBetterDuplicate(track, existing)) {
+                byUri[uriKey] = track
+            }
+        }
+
+        val bySignature = LinkedHashMap<String, Track>()
+        for (track in byUri.values) {
+            val sig = buildCanonicalSignature(track)
+            val existing = bySignature[sig]
+            if (existing == null || isBetterDuplicate(track, existing)) {
+                bySignature[sig] = track
+            }
+        }
+
+        // Defensive pass to ensure unique stableKey even if upstream provided colliding IDs
+        val usedKeys = HashSet<String>()
+        return bySignature.values.mapIndexed { idx, track ->
+            if (usedKeys.add(track.stableKey)) {
+                track
+            } else {
+                val disambiguated = track.copy(id = "${track.id}_$idx")
+                usedKeys.add(disambiguated.stableKey)
+                disambiguated
+            }
+        }
+    }
+
+    fun filterLocalTracks(
+        tracks: List<Track>,
+        minDurationMs: Long = 15_000L,
+        excludedFolders: Set<String> = emptySet()
+    ): List<Track> {
+        val normalizedExcluded = excludedFolders
+            .map { it.trim().lowercase(Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+
+        return tracks.filter { track ->
+            if (track.sourceType != TrackSourceType.LOCAL_MEDIA_STORE) return@filter true
+            if (minDurationMs > 0L && track.durationMs in 1 until minDurationMs) return@filter false
+            val folderLower = track.folderName.trim().lowercase(Locale.ROOT)
+            if (folderLower.isNotEmpty() && folderLower in normalizedExcluded) return@filter false
+            true
+        }
+    }
+
+    /**
+     * Multi-field, multi-token case-insensitive search across:
+     * title, artist, album, quality badge/format, folder name, and source label.
+     */
+    fun search(tracks: List<Track>, query: String): List<Track> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return tracks
+
+        val tokens = trimmed.lowercase(Locale.ROOT)
+            .split(Regex("\\s+"))
+            .filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return tracks
+
+        return tracks.mapNotNull { track ->
+            val titleLower = track.title.lowercase(Locale.ROOT)
+            val artistLower = track.artist.lowercase(Locale.ROOT)
+            val albumLower = track.album.lowercase(Locale.ROOT)
+            val folderLower = track.folderName.lowercase(Locale.ROOT)
+            val badgeLower = track.qualityInfo.badgeText.lowercase(Locale.ROOT)
+            val formatLower = track.qualityInfo.formatLabel.lowercase(Locale.ROOT)
+            val detailLower = track.qualityInfo.detailLabel.lowercase(Locale.ROOT)
+            val sourceLower = track.sourceLabel.lowercase(Locale.ROOT)
+
+            var score = 0
+            for (token in tokens) {
+                val tokenScore = when {
+                    titleLower == token -> 100
+                    titleLower.startsWith(token) -> 80
+                    titleLower.contains(token) -> 60
+                    artistLower.startsWith(token) -> 50
+                    artistLower.contains(token) -> 40
+                    albumLower.contains(token) -> 30
+                    badgeLower.contains(token) || formatLower.contains(token) || detailLower.contains(token) -> 25
+                    folderLower.contains(token) || sourceLower.contains(token) -> 15
+                    else -> 0
+                }
+                if (tokenScore == 0) return@mapNotNull null
+                score += tokenScore
+            }
+            ScoredTrack(track, score)
+        }.sortedWith(
+            compareByDescending<ScoredTrack> { it.score }
+                .thenByDescending { it.track.qualityInfo.tier.priority }
+                .thenBy { it.track.title.lowercase(Locale.ROOT) }
+        ).map { it.track }
+    }
+
+    private fun buildCanonicalSignature(track: Track): String {
+        val normTitle = normalizeText(track.title)
+        val normArtist = normalizeText(track.artist)
+        // Only merge across URIs if title+artist are meaningful and durations are within 2 seconds
+        if (normTitle.isEmpty() || normArtist.isEmpty() || normArtist == "未知艺术家" || track.durationMs <= 0L) {
+            return "uri:${track.uri.trim().lowercase(Locale.ROOT)}"
+        }
+        val durationBucket = track.durationMs / 2_000L
+        return "sig:$normTitle|$normArtist|$durationBucket"
+    }
+
+    private fun isBetterDuplicate(candidate: Track, existing: Track): Boolean {
+        val tierDiff = candidate.qualityInfo.tier.priority - existing.qualityInfo.tier.priority
+        if (tierDiff != 0) return tierDiff > 0
+        if (candidate.bitrateKbps != existing.bitrateKbps) return candidate.bitrateKbps > existing.bitrateKbps
+        if (candidate.embeddedLyrics != null && existing.embeddedLyrics == null) return true
+        return candidate.artworkUri != null && existing.artworkUri == null
+    }
+
+    private fun normalizeText(value: String): String =
+        value.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+
+    private data class ScoredTrack(val track: Track, val score: Int)
+}
+
+/**
+ * Monotonic request sequence guard preventing stale async responses from overwriting
+ * newer tab/playlist/search state.
+ */
+class RequestSequenceGuard {
+    private val seq = AtomicLong(0L)
+
+    fun nextToken(): Long = seq.incrementAndGet()
+
+    fun isCurrent(token: Long): Boolean = seq.get() == token
+
+    fun invalidate() {
+        seq.incrementAndGet()
+    }
+}
+
+/**
+ * Cancels the prior in-flight coroutine job, verifies monotonic sequence tokens,
+ * and guarantees loading state resets cleanly on completion, cancellation, or error.
+ */
+class LatestTaskRunner<T>(
+    private val scope: CoroutineScope
+) {
+    private val guard = RequestSequenceGuard()
+    private var activeJob: Job? = null
+
+    fun submit(
+        onLoadingChanged: (Boolean) -> Unit,
+        block: suspend () -> T,
+        onSuccess: (T) -> Unit,
+        onError: (Throwable) -> Unit = {}
+    ): Long {
+        activeJob?.cancel()
+        val token = guard.nextToken()
+        onLoadingChanged(true)
+        activeJob = scope.launch {
+            try {
+                val result = block()
+                if (guard.isCurrent(token)) {
+                    onSuccess(result)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                if (guard.isCurrent(token)) {
+                    onError(t)
+                }
+            } finally {
+                if (guard.isCurrent(token)) {
+                    onLoadingChanged(false)
+                }
+            }
+        }
+        return token
+    }
+
+    fun cancel(onLoadingChanged: (Boolean) -> Unit) {
+        activeJob?.cancel()
+        activeJob = null
+        guard.invalidate()
+        onLoadingChanged(false)
+    }
+}

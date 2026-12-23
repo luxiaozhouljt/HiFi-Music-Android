@@ -1,0 +1,132 @@
+name: Android CI & Signed Release APK
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test-lint-and-build:
+    name: Test Core, Lint & Build Signed Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure gradlew is executable
+        run: chmod +x ./gradlew
+
+      - name: Run pure Kotlin JVM unit tests (:core-music)
+        run: ./gradlew :core-music:test --stacktrace
+
+      - name: Run Android Lint (:app)
+        run: ./gradlew :app:lintRelease --stacktrace
+
+      - name: Prepare Release Signing Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KEYSTORE_PATH="$RUNNER_TEMP/vinyl-release.keystore"
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "Using repository secret release keystore."
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            echo "SIGNING_STORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "SIGNING_STORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "No release keystore secrets configured; generating CI self-signed release keystore so APK installs directly on Android devices."
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_PATH" \
+              -storepass "vinylhifi-release-2026" \
+              -keypass "vinylhifi-release-2026" \
+              -alias "vinylhifi" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=VinylHiFi, OU=Android, O=HiFi-Music-Android, L=Local, ST=Local, C=US"
+            echo "SIGNING_STORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "SIGNING_STORE_PASSWORD=vinylhifi-release-2026" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_ALIAS=vinylhifi" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_PASSWORD=vinylhifi-release-2026" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Signed Release APK
+        run: ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Verify APK signature & compute SHA-256
+        run: |
+          mkdir -p dist
+          VERSION_TAG="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            VERSION_TAG="1.0.0-${GITHUB_SHA::7}"
+          fi
+          SRC_APK="app/build/outputs/apk/release/app-release.apk"
+          OUT_APK="dist/VinylHiFi-${VERSION_TAG}-release.apk"
+          cp "$SRC_APK" "$OUT_APK"
+
+          APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)"
+          if [ -n "$APKSIGNER" ]; then
+            echo "Verifying APK signature with $APKSIGNER"
+            "$APKSIGNER" verify --verbose --print-certs "$OUT_APK"
+          fi
+
+          (cd dist && sha256sum "$(basename "$OUT_APK")" > "$(basename "$OUT_APK").sha256")
+          ls -lh dist/
+          cat dist/*.sha256
+
+      - name: Upload Signed Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VinylHiFi-Release-APK
+          path: |
+            dist/*.apk
+            dist/*.sha256
+          retention-days: 30
+
+      - name: Upload Unit Test & Lint Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Test-And-Lint-Reports
+          path: |
+            core-music/build/reports/tests/test/
+            app/build/reports/lint-results-release.html
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Publish GitHub Release on v* Tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.apk dist/*.sha256 --clobber
+          else
+            gh release create "$TAG" dist/*.apk dist/*.sha256 \
+              --title "VinylHiFi $TAG" \
+              --notes "Automated signed Release APK built by GitHub Actions after passing :core-music JVM unit tests and Android Lint."
+          fi

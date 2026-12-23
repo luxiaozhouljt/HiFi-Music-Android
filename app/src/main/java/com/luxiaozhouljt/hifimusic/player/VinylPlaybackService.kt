@@ -1,0 +1,191 @@
+package com.luxiaozhouljt.hifimusic.player
+
+import android.app.PendingIntent
+import android.content.Intent
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import com.luxiaozhouljt.hifimusic.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+@OptIn(UnstableApi::class)
+class VinylPlaybackService : MediaSessionService() {
+
+    private var mediaSession: MediaSession? = null
+    private var exoPlayer: ExoPlayer? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var sleepCountdownJob: Job? = null
+
+    override fun onCreate() {
+        super.onCreate()
+
+        val dataSourceFactory = AudioCacheHolder.createRoutingDataSourceFactory(
+            context = this,
+            networkTransferListener = PlaybackServiceBridge.transferListener
+        )
+
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+
+        val player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+
+        player.addListener(playerListener)
+        exoPlayer = player
+
+        if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET && player.audioSessionId > 0) {
+            HardwareEqualizerManager.attachToSession(player.audioSessionId)
+        }
+
+        val sessionActivityPendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        mediaSession = MediaSession.Builder(this, player)
+            .setSessionActivity(sessionActivityPendingIntent)
+            .build()
+
+        PlaybackServiceBridge.onSleepTimerCommand = { mode, minutes ->
+            configureSleepTimer(mode, minutes)
+        }
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+        return mediaSession
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val player = mediaSession?.player
+        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+            stopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        PlaybackServiceBridge.onSleepTimerCommand = null
+        sleepCountdownJob?.cancel()
+        serviceScope.cancel()
+        HardwareEqualizerManager.release()
+        mediaSession?.run {
+            player.removeListener(playerListener)
+            player.release()
+            release()
+        }
+        mediaSession = null
+        exoPlayer = null
+        super.onDestroy()
+    }
+
+    private fun configureSleepTimer(mode: SleepTimerMode, minutes: Int) {
+        sleepCountdownJob?.cancel()
+        sleepCountdownJob = null
+
+        when (mode) {
+            SleepTimerMode.OFF -> {
+                PlaybackServiceBridge.updateSleepTimer(SleepTimerState())
+            }
+            SleepTimerMode.STOP_AFTER_TRACK -> {
+                PlaybackServiceBridge.updateSleepTimer(
+                    SleepTimerState(mode = SleepTimerMode.STOP_AFTER_TRACK, remainingSeconds = 0)
+                )
+            }
+            SleepTimerMode.COUNTDOWN -> {
+                val totalSeconds = (minutes * 60).coerceAtLeast(60)
+                PlaybackServiceBridge.updateSleepTimer(
+                    SleepTimerState(mode = SleepTimerMode.COUNTDOWN, remainingSeconds = totalSeconds)
+                )
+                sleepCountdownJob = serviceScope.launch {
+                    var left = totalSeconds
+                    while (isActive && left > 0) {
+                        delay(1_000L)
+                        left--
+                        PlaybackServiceBridge.updateSleepTimer(
+                            SleepTimerState(mode = SleepTimerMode.COUNTDOWN, remainingSeconds = left)
+                        )
+                    }
+                    if (isActive) {
+                        exoPlayer?.pause()
+                        PlaybackServiceBridge.updateSleepTimer(SleepTimerState())
+                    }
+                }
+            }
+        }
+    }
+
+    private val playerListener = object : Player.Listener {
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            if (audioSessionId != C.AUDIO_SESSION_ID_UNSET && audioSessionId > 0) {
+                HardwareEqualizerManager.attachToSession(audioSessionId)
+            }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState != Player.STATE_BUFFERING) {
+                PlaybackServiceBridge.resetNetworkSpeed()
+            }
+            if (playbackState == Player.STATE_ENDED &&
+                PlaybackServiceBridge.sleepTimer.value.mode == SleepTimerMode.STOP_AFTER_TRACK
+            ) {
+                exoPlayer?.pause()
+                PlaybackServiceBridge.updateSleepTimer(SleepTimerState())
+            }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
+                PlaybackServiceBridge.sleepTimer.value.mode == SleepTimerMode.STOP_AFTER_TRACK
+            ) {
+                exoPlayer?.pause()
+                PlaybackServiceBridge.updateSleepTimer(SleepTimerState())
+            }
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            val audioGroup = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
+            val format = audioGroup?.getTrackFormat(0)
+            if (format != null) {
+                val br = when {
+                    format.bitrate > 0 -> format.bitrate / 1000
+                    format.averageBitrate > 0 -> format.averageBitrate / 1000
+                    else -> 0
+                }
+                val sr = if (format.sampleRate > 0) format.sampleRate else 0
+                PlaybackServiceBridge.updateLiveDecodedMeta(
+                    LiveDecodedAudioMeta(
+                        sampleRateHz = sr,
+                        bitrateKbps = br,
+                        mimeType = format.sampleMimeType
+                    )
+                )
+            } else {
+                PlaybackServiceBridge.updateLiveDecodedMeta(LiveDecodedAudioMeta())
+            }
+        }
+    }
+}
