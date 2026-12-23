@@ -1,8 +1,11 @@
 package com.luxiaozhouljt.hifimusic.player
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -15,9 +18,12 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.CacheBitmapLoader
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.luxiaozhouljt.hifimusic.MainActivity
+import com.luxiaozhouljt.hifimusic.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,6 +36,10 @@ import kotlinx.coroutines.launch
 @OptIn(UnstableApi::class)
 class VinylPlaybackService : MediaSessionService() {
 
+    companion object {
+        const val PLAYBACK_CHANNEL_ID = "xingxian_playback_channel"
+    }
+
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -37,6 +47,16 @@ class VinylPlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        ensurePlaybackNotificationChannel()
+
+        val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
+            .setChannelId(PLAYBACK_CHANNEL_ID)
+            .setChannelName(R.string.notification_channel_playback)
+            .build()
+            .apply {
+                setSmallIcon(R.drawable.ic_notification_music)
+            }
+        setMediaNotificationProvider(notificationProvider)
 
         val spectrumProcessor = AudioSpectrumProcessor { telemetry ->
             PlaybackServiceBridge.updateAudioTelemetry(telemetry)
@@ -91,10 +111,40 @@ class VinylPlaybackService : MediaSessionService() {
 
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivityPendingIntent)
+            .setBitmapLoader(CacheBitmapLoader(CoilBitmapLoader(applicationContext, serviceScope)))
             .build()
 
         PlaybackServiceBridge.onSleepTimerCommand = { mode, minutes ->
             configureSleepTimer(mode, minutes)
+        }
+        PlaybackServiceBridge.onRefreshNotification = {
+            serviceScope.launch {
+                val session = mediaSession ?: return@launch
+                val p = exoPlayer ?: return@launch
+                if (p.mediaItemCount > 0) {
+                    runCatching {
+                        onUpdateNotification(session, p.playWhenReady || p.isPlaying)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun ensurePlaybackNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(NotificationManager::class.java) ?: return
+            if (nm.getNotificationChannel(PLAYBACK_CHANNEL_ID) == null) {
+                val channel = NotificationChannel(
+                    PLAYBACK_CHANNEL_ID,
+                    getString(R.string.notification_channel_playback),
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    setShowBadge(false)
+                    enableVibration(false)
+                    setSound(null, null)
+                }
+                nm.createNotificationChannel(channel)
+            }
         }
     }
 
@@ -111,6 +161,7 @@ class VinylPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         PlaybackServiceBridge.onSleepTimerCommand = null
+        PlaybackServiceBridge.onRefreshNotification = null
         PlaybackServiceBridge.updateAudioTelemetry(AudioTelemetry.SILENT)
         sleepCountdownJob?.cancel()
         serviceScope.cancel()

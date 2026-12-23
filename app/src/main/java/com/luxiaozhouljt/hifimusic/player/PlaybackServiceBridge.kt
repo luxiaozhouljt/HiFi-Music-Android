@@ -57,6 +57,9 @@ object PlaybackServiceBridge {
     @Volatile
     var onSleepTimerCommand: ((SleepTimerMode, Int) -> Unit)? = null
 
+    @Volatile
+    var onRefreshNotification: (() -> Unit)? = null
+
     private val windowBytes = AtomicLong(0L)
     private val windowStartNs = AtomicLong(System.nanoTime())
 
@@ -111,6 +114,10 @@ object PlaybackServiceBridge {
 
     fun updateAudioTelemetry(telemetry: AudioTelemetry) {
         _audioTelemetry.value = telemetry
+    }
+
+    fun requestNotificationRefresh() {
+        onRefreshNotification?.invoke()
     }
 
     fun requestSleepTimer(mode: SleepTimerMode, minutes: Int = 0) {

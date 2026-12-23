@@ -1,4 +1,4 @@
-# 星弦 (`HiFi-Music-Android`) v3.0
+# 星弦 (`HiFi-Music-Android`) v3.0.1
 
 一款免费、无广告、纯净极简暗黑 Hi-Fi 风格的 Android 原生音乐播放器。原生支持 **本机无损曲库** 与 **电脑远程曲库直连（Navidrome / OpenSubsonic & WebDAV）**，支持 Wi-Fi 原码无损直出、移动网络自适应码率转码与整张专辑离线缓存。
 
@@ -8,8 +8,8 @@
 
 1. **极简双栏导航，界面克制纯粹**
    - **「发现」**：顶部直接集成胶囊搜索框（支持歌名/歌手/专辑/音质标签实时防串数据搜索），下方呈现继续聆听、最近播放与 2 列黑胶封套专辑墙；
-   - **「我的」**：2×2 清晰入口（全部曲库 / 我喜欢的 / 最近播放 / 离线缓存）、自建与导入歌单（M3U / M3U8 / JSON），以及统一收纳的远程曲库、设置与关于/开源协议；
-   - **「设置」**：集中管理远程曲库、本机扫描与短音频/目录过滤、硬件均衡器、睡眠定时、播放倍速与缓存清理，无冗杂装饰与广告弹窗。
+   - **「我的」**：2×2 清晰入口（全部曲库 / 我喜欢的 / 最近播放 / 离线缓存）、自建与导入歌单（M3U / M3U8 / JSON）以及「设置」统一入口；
+   - **「设置」**：集中管理远程曲库、本机扫描与短音频/目录过滤、通知栏播控权限、硬件均衡器、睡眠定时、播放倍速、缓存清理与关于/开源协议，无冗余重复项。
 
 2. **沉浸式播放舞台**
    - 动态专辑封面流光氛围背景 + 曜石黑 `#08090D` / 琥珀金 `#E6B45A` 视觉体系；
@@ -23,12 +23,12 @@
 
 ---
 
-## 二、手机外网连接电脑曲库（常用方案）
+## 二、手机外网连接电脑曲库（一键部署方案）
 
-1. **电脑端部署服务端**：运行轻量开源的 **[Navidrome](https://www.navidrome.org/)**（指向本地音乐文件夹，默认端口 `4533`）或任意 WebDAV 服务；
-2. **外网连接方式（任选其一）**：
-   - **Tailscale 异地组网**：电脑与手机安装 [Tailscale](https://tailscale.com/) 并登录同一账号，在「星弦 → 我的 → 远程曲库」添加 `http://100.x.y.z:4533`；
-   - **自有云服务器转发（FRP + HTTPS）**：通过 `frps` / `frpc` 配合 Caddy 自动申请 HTTPS 证书，在远程曲库填入 `https://music.yourdomain.com` 即可免 VPN 直连。
+已内置完整的云服务器 + Windows 电脑一键部署脚本，详见 **[deploy/README.md](deploy/README.md)**：
+
+1. **云服务器转发（推荐，手机免 VPN）**：运行 `deploy/vps-oneclick.sh` 一键部署 `frps`（支持无域名直连或 Caddy 自动 HTTPS），再在存有音乐的 Windows 电脑运行 `deploy/pc-windows-oneclick.ps1` 一键安装启动 `Navidrome + frpc`（含开机静默自启）；
+2. **Tailscale 零服务器方案**：电脑与手机安装 [Tailscale](https://tailscale.com/) 组网后，直接在「星弦 → 我的 → 设置 → 远程曲库」添加 `http://100.x.y.z:4533`。
 
 ---
 
@@ -62,6 +62,6 @@ HiFi-Music-Android/
 
 ## 四、真机安装与开源协议
 
-1. 从 GitHub Releases 下载已签名的 `XingXian-3.0.0-release.apk` 与 `.sha256` 校验文件；
+1. 从 GitHub Releases 下载已签名的 `XingXian-3.0.1-release.apk` 与 `.sha256` 校验文件；
 2. 核验 SHA-256 一致后直接安装至 Android 8.0+（API 26+）真机（已含 v1/v2/v3 签名，支持配置仓库 Secrets 固定正式 Keystore）；
 3. 本项目基于 [MIT License](LICENSE) 开源。

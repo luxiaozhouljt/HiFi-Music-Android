@@ -1,6 +1,12 @@
 package com.luxiaozhouljt.hifimusic
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -43,6 +49,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,14 +60,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.luxiaozhouljt.hifimusic.core.model.Track
 import com.luxiaozhouljt.hifimusic.data.LocalMusicScanner
+import com.luxiaozhouljt.hifimusic.player.PlaybackServiceBridge
 import com.luxiaozhouljt.hifimusic.ui.components.GlassMiniPlayerBar
 import com.luxiaozhouljt.hifimusic.ui.screens.AboutScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.AlbumDetailScreen
@@ -121,8 +135,13 @@ private enum class SubPage {
 private fun XingXianApp(
     viewModel: MusicViewModel = viewModel()
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    var notificationsEnabled by remember { mutableStateOf(hasNotificationPermission(context)) }
+    var askedNotificationOnce by rememberSaveable { mutableStateOf(false) }
 
     var activeTab by rememberSaveable { mutableStateOf(RootTab.DISCOVER) }
     var subPage by rememberSaveable { mutableStateOf(SubPage.NONE) }
@@ -158,6 +177,49 @@ private fun XingXianApp(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         viewModel.onPermissionResult(granted)
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notificationsEnabled = granted || hasNotificationPermission(context)
+        if (notificationsEnabled) {
+            PlaybackServiceBridge.requestNotificationRefresh()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsEnabled && !askedNotificationOnce) {
+            askedNotificationOnce = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val nowEnabled = hasNotificationPermission(context)
+                notificationsEnabled = nowEnabled
+                if (nowEnabled) {
+                    PlaybackServiceBridge.requestNotificationRefresh()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun openNotificationSettings() {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = android.net.Uri.parse("package:${context.packageName}")
+            }
+        }
+        runCatching { context.startActivity(intent) }
     }
 
     val playlistFileLauncher = rememberLauncherForActivityResult(
@@ -346,10 +408,9 @@ private fun XingXianApp(
                         onOpenImportDialog = { showImportDialog = true },
                         onOpenSettings = {
                             viewModel.refreshCacheStats()
+                            notificationsEnabled = hasNotificationPermission(context)
                             openSubPage(SubPage.SETTINGS)
-                        },
-                        onOpenRemoteServers = { openSubPage(SubPage.REMOTE_SERVERS) },
-                        onOpenAbout = { openSubPage(SubPage.ABOUT) }
+                        }
                     )
                 }
 
@@ -436,6 +497,7 @@ private fun XingXianApp(
 
                         SubPage.SETTINGS -> SettingsScreen(
                             uiState = uiState,
+                            notificationsEnabled = notificationsEnabled,
                             onBack = ::navigateBackSubPage,
                             onOpenRemoteServers = { openSubPage(SubPage.REMOTE_SERVERS, returnTo = SubPage.SETTINGS) },
                             onOpenAudioTools = {
@@ -450,6 +512,14 @@ private fun XingXianApp(
                                 }
                             },
                             onOpenScanFilters = { showScanFilterDialog = true },
+                            onConfigureNotifications = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsEnabled && !askedNotificationOnce) {
+                                    askedNotificationOnce = true
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    openNotificationSettings()
+                                }
+                            },
                             onClearCaches = viewModel::clearAllCaches,
                             onOpenAbout = { openSubPage(SubPage.ABOUT, returnTo = SubPage.SETTINGS) }
                         )
@@ -573,5 +643,15 @@ private fun XingXianApp(
             onSelectMinDuration = viewModel::updateLocalMinDuration,
             onToggleFolder = viewModel::toggleExcludedFolder
         )
+    }
+}
+
+private fun hasNotificationPermission(context: Context): Boolean {
+    val systemEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    if (!systemEnabled) return false
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    } else {
+        true
     }
 }

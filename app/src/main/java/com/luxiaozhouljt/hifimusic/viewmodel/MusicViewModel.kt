@@ -1184,8 +1184,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val mediaItems = orderedTracks.map { track ->
             val metadata = MediaMetadata.Builder()
                 .setTitle(track.title)
+                .setDisplayTitle(track.title)
                 .setArtist(track.artist)
+                .setSubtitle(track.artist)
                 .setAlbumTitle(track.album)
+                .setIsPlayable(true)
                 .apply {
                     track.artworkUri?.let { setArtworkUri(Uri.parse(it)) }
                 }

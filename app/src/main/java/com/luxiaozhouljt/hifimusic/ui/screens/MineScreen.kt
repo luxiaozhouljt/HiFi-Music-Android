@@ -24,18 +24,15 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,7 +54,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.luxiaozhouljt.hifimusic.BuildConfig
 import com.luxiaozhouljt.hifimusic.core.model.Track
 import com.luxiaozhouljt.hifimusic.core.model.UserPlaylist
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
@@ -76,14 +72,10 @@ fun MineScreen(
     onRenamePlaylist: (String, String) -> Unit,
     onDeletePlaylist: (String) -> Unit,
     onOpenImportDialog: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenRemoteServers: () -> Unit,
-    onOpenAbout: () -> Unit
+    onOpenSettings: () -> Unit
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
     var renamingPlaylist by remember { mutableStateOf<UserPlaylist?>(null) }
-
-    val onlineCount = uiState.serverStatuses.values.count { it.ok }
 
     LazyColumn(
         modifier = Modifier
@@ -95,24 +87,11 @@ fun MineScreen(
     ) {
         // Minimal Header
         item(key = "mine_header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "我的",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = VinylColors.MistText,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = onOpenSettings) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = "设置",
-                        tint = VinylColors.MutedSlateText
-                    )
-                }
-            }
+            Text(
+                text = "我的",
+                style = MaterialTheme.typography.headlineMedium,
+                color = VinylColors.MistText
+            )
         }
 
         // 2x2 Clean Tonal Bento Grid: 曲库 / 我喜欢的 / 最近播放 / 离线缓存
@@ -288,39 +267,19 @@ fun MineScreen(
             }
         }
 
-        // Clean Grouped Settings & About Entries
+        // Single Unified Settings Entry (Remote Servers, Audio, Scan, Cache, About all live inside Settings)
         item(key = "mine_settings_group") {
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = VinylColors.SlateCard,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column {
-                    MineMenuRow(
-                        icon = Icons.Rounded.Dns,
-                        title = "远程曲库",
-                        trailing = when {
-                            onlineCount > 0 -> "$onlineCount 台在线"
-                            uiState.remoteServers.isNotEmpty() -> "${uiState.remoteServers.size} 台已配置"
-                            else -> "Navidrome · WebDAV"
-                        },
-                        onClick = onOpenRemoteServers
-                    )
-                    HorizontalDivider(color = VinylColors.SubtleDivider, modifier = Modifier.padding(horizontal = 16.dp))
-                    MineMenuRow(
-                        icon = Icons.Rounded.Settings,
-                        title = "设置",
-                        trailing = "音效 · 定时 · 缓存 · 扫描",
-                        onClick = onOpenSettings
-                    )
-                    HorizontalDivider(color = VinylColors.SubtleDivider, modifier = Modifier.padding(horizontal = 16.dp))
-                    MineMenuRow(
-                        icon = Icons.Rounded.Info,
-                        title = "关于与开源协议",
-                        trailing = "v${BuildConfig.VERSION_NAME}",
-                        onClick = onOpenAbout
-                    )
-                }
+                MineMenuRow(
+                    icon = Icons.Rounded.Settings,
+                    title = "设置",
+                    trailing = "远程曲库 · 音效 · 扫描 · 关于",
+                    onClick = onOpenSettings
+                )
             }
         }
 

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,11 +48,13 @@ import java.util.Locale
 @Composable
 fun SettingsScreen(
     uiState: MusicUiState,
+    notificationsEnabled: Boolean,
     onBack: () -> Unit,
     onOpenRemoteServers: () -> Unit,
     onOpenAudioTools: () -> Unit,
     onScanLocal: () -> Unit,
     onOpenScanFilters: () -> Unit,
+    onConfigureNotifications: () -> Unit,
     onClearCaches: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
@@ -135,6 +138,13 @@ fun SettingsScreen(
                         title = "播放倍速",
                         value = String.format(Locale.US, "%.2gx", uiState.playbackSpeed),
                         onClick = onOpenAudioTools
+                    )
+                    HorizontalDivider(color = VinylColors.SubtleDivider, modifier = Modifier.padding(horizontal = 16.dp))
+                    SettingsRow(
+                        icon = Icons.Rounded.Notifications,
+                        title = "通知栏播控",
+                        value = if (notificationsEnabled) "已开启" else "未开启",
+                        onClick = onConfigureNotifications
                     )
                 }
             }

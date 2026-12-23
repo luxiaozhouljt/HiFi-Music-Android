@@ -1,0 +1,64 @@
+# 星弦远程曲库一键部署指南（云服务器转发 + 家里电脑曲库）
+
+把音乐存在另一台电脑上，通过一台廉价轻量云服务器做转发，手机在外面 **无需开 VPN / 无需公网 IP**，打开「星弦」直接流畅播放电脑里的无损音乐库（Wi-Fi 无损直出、4G/5G 自动转码省流量）。
+
+---
+
+## 一、云服务器选购建议
+
+- **地域**：选择离你手机日常所在城市近的国内区域（如上海/广州/北京/成都），延迟最低；
+- **配置**：最低配 **1核 1G 或 2核 2G** 即可（转发几乎不吃 CPU/内存，几十 MB 内存足够）；
+- **带宽（最关键）**：
+  - 手机外网主要听 **320kbps / 192kbps** 转码：`3 Mbps` 及以上完全流畅；
+  - 手机外网直接拉取 **FLAC 原码无损**（约 800~1200 kbps）：建议 **5 Mbps 及以上**（阿里云/腾讯云/雨云等轻量应用服务器一般自带 3~10 Mbps 峰值带宽 + 月流量包，每年几十到一百多元）；
+- **系统镜像**：选 **Ubuntu 24.04 / 22.04 LTS** 或 **Debian 12**；
+- **是否需要域名？**
+  - **不需要也可以！** 直接用 `http://<云服务器IP>:4533` 就能连，星弦已原生支持；
+  - **如果有域名**：加 `--domain music.你的域名.com` 参数，脚本自动装好 Caddy 并申请免费 HTTPS 证书，访问 `https://music.你的域名.com`。
+
+---
+
+## 二、第一步：云服务器一键部署（1 分钟）
+
+SSH 登录你的云服务器后，执行一条命令：
+
+- **无域名直连版（国内服务器推荐带加速镜像）**：
+  ```bash
+  curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/luxiaozhouljt/HiFi-Music-Android/main/deploy/vps-oneclick.sh -o vps-oneclick.sh && sudo bash vps-oneclick.sh --mirror https://gh-proxy.com/
+  ```
+- **有域名自动 HTTPS 版**（先将域名 A 记录解析到云服务器 IP）：
+  ```bash
+  curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/luxiaozhouljt/HiFi-Music-Android/main/deploy/vps-oneclick.sh -o vps-oneclick.sh && sudo bash vps-oneclick.sh --domain music.yourdomain.com --mirror https://gh-proxy.com/
+  ```
+
+> **记得在云厂商控制台的「防火墙 / 安全组」放行 TCP 端口**：
+> - 无域名版：放行 `7000` 和 `4533`
+> - 域名 HTTPS 版：放行 `7000`、`80` 和 `443`
+
+脚本运行结束后，会自动打印一条 **带好 IP 和随机密钥的 Windows 电脑一键命令**。
+
+---
+
+## 三、第二步：在存音乐的 Windows 电脑一键部署（1 分钟）
+
+在另一台存有本地音乐的 Windows 电脑上，右键开始菜单打开 **PowerShell**，把上一步云服务器输出的命令直接粘贴回车运行即可（脚本会提示你输入音乐文件夹路径，如 `D:\Music`）。
+
+也可以把本目录的 `pc-windows-oneclick.ps1` 复制到那台电脑上直接运行：
+```powershell
+powershell -ExecutionPolicy Bypass -File .\pc-windows-oneclick.ps1 -MusicFolder "D:\Music" -VpsHost "你的云服务器IP" -Token "云服务器输出的Token" -MirrorPrefix "https://gh-proxy.com/"
+```
+
+脚本会自动完成：
+1. 下载官方轻量音乐服务端 **Navidrome** 与 **frpc**（默认装在 `D:\XingXian-Server`，不污染 C 盘）；
+2. 开启 **TLS 加密隧道** 将本地 `127.0.0.1:4533` 安全映射到云服务器；
+3. 自动静默后台启动并注册开机自启（随时可双击 `stop.bat` 停止）。
+
+---
+
+## 四、第三步：创建账号并接入「星弦」
+
+1. 在存音乐的那台电脑浏览器打开 `http://127.0.0.1:4533`，设置一个管理员用户名和密码（Navidrome 会立即后台扫描你的音乐目录、封面和歌词）；
+2. 手机打开 **星弦 → 我的 → 设置 → 远程曲库 → 右上角 `+`**；
+3. 类型选 **Navidrome**，填入地址（`http://<云服务器IP>:4533` 或 `https://music.yourdomain.com`）与第 1 步设置的账号密码，点击保存即可自动同步全部曲库与封面！
+
+> 如需在 Linux 电脑 / NAS 上通过 Docker 部署，可直接使用同目录下的 `docker-compose.yml`。

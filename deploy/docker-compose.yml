@@ -1,0 +1,30 @@
+# 可选：若存有音乐的电脑/NAS 已安装 Docker，可用此 Docker Compose 一键启动 Navidrome + frpc
+# 使用方式：
+#   1. 在同目录新建 frpc.toml（填入云服务器 IP 与 Token）
+#   2. 修改下方 MUSIC_DIR 为你的音乐文件夹路径
+#   3. 运行：docker compose up -d
+services:
+  navidrome:
+    image: deluan/navidrome:latest
+    container_name: xingxian-navidrome
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4533:4533"
+    environment:
+      ND_SCANSCHEDULE: "@every 10m"
+      ND_LOGLEVEL: info
+      ND_ENABLESHARING: "false"
+      ND_ENABLETRANSCODINGCONFIG: "true"
+    volumes:
+      - "./navidrome-data:/data"
+      - "${MUSIC_DIR:-./music}:/music:ro"
+
+  frpc:
+    image: snowdreamtech/frpc:latest
+    container_name: xingxian-frpc
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - "./frpc.toml:/etc/frp/frpc.toml:ro"
+    depends_on:
+      - navidrome
