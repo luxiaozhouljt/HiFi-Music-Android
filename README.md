@@ -35,7 +35,7 @@ HiFi-Music-Android/
 | Jetpack Compose BOM | `androidx.compose:compose-bom` | `2026.12.00` | Apache-2.0 |
 | Coil 3 | `io.coil-kt.coil3:coil-{compose,network-okhttp}` | `3.7.0` | Apache-2.0 |
 | SplashScreen & Palette | `androidx.core:core-splashscreen` / `androidx.palette:palette-ktx` | `1.2.0` / `1.1.0` | Apache-2.0 |
-| Kotlin / AGP / Gradle | Kotlin `2.3.21` / AGP `9.5.3` / Gradle `9.6.0` | Stable | Apache-2.0 |
+| Kotlin / AGP / Gradle | Kotlin `2.5.0` / AGP `9.5.3` / Gradle `9.6.0` | Stable | Apache-2.0 |
 
 ---
 
