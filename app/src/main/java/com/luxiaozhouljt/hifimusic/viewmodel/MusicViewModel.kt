@@ -525,7 +525,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun startShuffleRadio() {
         val pool = _uiState.value.allTracks
         if (pool.isEmpty()) {
-            _uiState.update { it.copy(bannerMessage = "曲库暂无曲目，请先扫描本地音乐或连接电脑远程库") }
+            _uiState.update { it.copy(bannerMessage = "暂无曲目，请先扫描本地或添加远程曲库") }
             return
         }
         val startIdx = kotlin.random.Random.nextInt(pool.size)
@@ -884,7 +884,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (granted) {
             scanLocalLibrary(showFeedback = true)
         } else {
-            _uiState.update { it.copy(bannerMessage = "未授予本地音频权限，您仍可连接电脑 Navidrome / WebDAV 曲库") }
+            _uiState.update { it.copy(bannerMessage = "未授予本地音频权限") }
         }
     }
 
@@ -1297,7 +1297,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
             val (title, detail) = when (category) {
                 PlaybackErrorCategory.NETWORK_OR_MISSING ->
-                    "音频源不可达或文件已移除" to "请检查电脑服务器连接（如 Tailscale 是否已开启）或本地文件状态（${error.errorCodeName}）"
+                    "音频源不可达或文件已移除" to "请检查网络连接或本地文件状态（${error.errorCodeName}）"
                 PlaybackErrorCategory.DECODE_OR_FORMAT ->
                     "音频格式解码失败" to "当前轨道编码不受系统解码器支持或文件受损（${error.errorCodeName}）"
                 PlaybackErrorCategory.UNKNOWN ->

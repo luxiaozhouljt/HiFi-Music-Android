@@ -96,9 +96,6 @@ import kotlinx.coroutines.withContext
 import kotlin.math.cos
 import kotlin.math.sin
 
-/**
- * Fluid blurred cover backdrop with dynamic Palette ambient glow layered over deep obsidian.
- */
 @Composable
 fun FluidCoverBackdrop(
     artworkUri: String?,
@@ -107,7 +104,7 @@ fun FluidCoverBackdrop(
 ) {
     val animatedAmbient by animateColorAsState(
         targetValue = ambientColor,
-        animationSpec = tween(durationMillis = 750),
+        animationSpec = tween(durationMillis = 800),
         label = "fluidAmbient"
     )
 
@@ -116,8 +113,8 @@ fun FluidCoverBackdrop(
             val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 Modifier
                     .fillMaxSize()
-                    .blur(64.dp)
-                    .alpha(0.32f)
+                    .blur(72.dp)
+                    .alpha(0.36f)
             } else {
                 Modifier
                     .fillMaxSize()
@@ -131,19 +128,18 @@ fun FluidCoverBackdrop(
             )
         }
 
-        // Layered atmospheric obsidian + cover color bloom
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            animatedAmbient.copy(alpha = 0.44f),
-                            animatedAmbient.copy(alpha = 0.16f),
-                            VinylColors.ObsidianBg.copy(alpha = 0.92f)
+                            animatedAmbient.copy(alpha = 0.42f),
+                            animatedAmbient.copy(alpha = 0.14f),
+                            VinylColors.ObsidianBg.copy(alpha = 0.94f)
                         ),
-                        center = Offset(500f, 380f),
-                        radius = 1200f
+                        center = Offset(500f, 360f),
+                        radius = 1280f
                     )
                 )
         )
@@ -153,9 +149,9 @@ fun FluidCoverBackdrop(
                 .background(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0.0f to VinylColors.ObsidianBg.copy(alpha = 0.35f),
-                            0.45f to Color.Transparent,
-                            0.85f to VinylColors.ObsidianBg.copy(alpha = 0.92f),
+                            0.0f to VinylColors.ObsidianBg.copy(alpha = 0.30f),
+                            0.48f to Color.Transparent,
+                            0.84f to VinylColors.ObsidianBg.copy(alpha = 0.94f),
                             1.0f to VinylColors.ObsidianBg
                         )
                     )
@@ -169,41 +165,24 @@ fun QualityBadgePill(
     quality: AudioQualityInfo,
     modifier: Modifier = Modifier
 ) {
-    val (bg, border, fg) = when (quality.tier) {
-        AudioQualityTier.HI_RES -> Triple(
-            VinylColors.AmberGold.copy(alpha = 0.18f),
-            VinylColors.AmberGold.copy(alpha = 0.60f),
-            VinylColors.ChampagneGold
-        )
-        AudioQualityTier.LOSSLESS_FLAC, AudioQualityTier.LOSSLESS_WAV -> Triple(
-            VinylColors.LosslessEmerald.copy(alpha = 0.14f),
-            VinylColors.LosslessEmerald.copy(alpha = 0.48f),
-            VinylColors.LosslessEmerald
-        )
-        AudioQualityTier.HQ_320 -> Triple(
-            VinylColors.ChampagneGold.copy(alpha = 0.11f),
-            VinylColors.ChampagneGold.copy(alpha = 0.38f),
-            VinylColors.ChampagneGold
-        )
-        AudioQualityTier.STANDARD_LOSSY, AudioQualityTier.UNKNOWN -> Triple(
-            VinylColors.SurfaceHighlight,
-            VinylColors.HairlineBorder,
-            VinylColors.MutedSlateText
-        )
+    val (bg, fg) = when (quality.tier) {
+        AudioQualityTier.HI_RES -> VinylColors.AmberGold.copy(alpha = 0.18f) to VinylColors.ChampagneGold
+        AudioQualityTier.LOSSLESS_FLAC, AudioQualityTier.LOSSLESS_WAV -> VinylColors.LosslessEmerald.copy(alpha = 0.15f) to VinylColors.LosslessEmerald
+        AudioQualityTier.HQ_320 -> VinylColors.ChampagneGold.copy(alpha = 0.12f) to VinylColors.ChampagneGold
+        AudioQualityTier.STANDARD_LOSSY, AudioQualityTier.UNKNOWN -> Color.White.copy(alpha = 0.08f) to VinylColors.MutedSlateText
     }
 
-    Surface(
-        modifier = modifier,
-        color = bg,
-        shape = RoundedCornerShape(5.dp),
-        border = BorderStroke(0.75.dp, border)
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(bg)
+            .padding(horizontal = 5.dp, vertical = 1.5.dp)
     ) {
         Text(
             text = quality.badgeText,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
             color = fg,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            maxLines = 1
         )
     }
 }
@@ -213,7 +192,7 @@ fun CoverArtwork(
     artworkUri: String?,
     contentDescription: String?,
     size: Dp,
-    cornerRadius: Dp = 12.dp,
+    cornerRadius: Dp = 10.dp,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -222,17 +201,16 @@ fun CoverArtwork(
             .clip(RoundedCornerShape(cornerRadius))
             .background(
                 Brush.linearGradient(
-                    listOf(Color(0xFF1A2133), Color(0xFF0E121C))
+                    listOf(Color(0xFF1C2130), Color(0xFF10131C))
                 )
-            )
-            .border(0.75.dp, VinylColors.GlassBorderBrush, RoundedCornerShape(cornerRadius)),
+            ),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = Icons.Rounded.Album,
             contentDescription = null,
-            tint = VinylColors.AmberGold.copy(alpha = 0.48f),
-            modifier = Modifier.size(size * 0.44f)
+            tint = VinylColors.AmberGold.copy(alpha = 0.36f),
+            modifier = Modifier.size(size * 0.42f)
         )
         if (!artworkUri.isNullOrBlank()) {
             AsyncImage(
@@ -246,8 +224,7 @@ fun CoverArtwork(
 }
 
 /**
- * Luxury 2-column Vinyl Album Sleeve Card featuring a matte vinyl disc peeking
- * out from the right edge of the square cover sleeve.
+ * Clean borderless Apple Music / Tidal style album sleeve card with subtle vinyl disc silhouette.
  */
 @Composable
 fun VinylAlbumSleeveCard(
@@ -255,106 +232,89 @@ fun VinylAlbumSleeveCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        color = VinylColors.GlassCard,
-        border = BorderStroke(0.8.dp, VinylColors.GlassBorderBrush)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1.08f),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            // Subtle matte vinyl peeking gently from right edge
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize(0.86f)
+                    .aspectRatio(1f)
+                    .align(Alignment.CenterEnd)
+            ) {
+                val r = size.minDimension / 2f
+                val center = Offset(size.width / 2f, size.height / 2f)
+                drawCircle(color = Color(0xFF0E1017), radius = r, center = center)
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.08f),
+                    radius = r - 1f,
+                    center = center,
+                    style = Stroke(1f)
+                )
+                for (g in 1..3) {
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.045f),
+                        radius = r * (0.55f + g * 0.12f),
+                        center = center,
+                        style = Stroke(0.8f)
+                    )
+                }
+                drawCircle(color = VinylColors.AmberGold.copy(alpha = 0.72f), radius = r * 0.25f, center = center)
+                drawCircle(color = VinylColors.ObsidianBg, radius = r * 0.07f, center = center)
+            }
+
+            // Crisp borderless rounded cover sleeve
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1.14f),
-                contentAlignment = Alignment.CenterStart
+                    .fillMaxWidth(0.88f)
+                    .aspectRatio(1f)
+                    .shadow(12.dp, RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(VinylColors.ElevatedCard),
+                contentAlignment = Alignment.Center
             ) {
-                // Peeking matte vinyl record on the right
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxSize(0.86f)
-                        .aspectRatio(1f)
-                        .align(Alignment.CenterEnd)
-                ) {
-                    val r = size.minDimension / 2f
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    drawCircle(color = Color(0xFF0B0D13), radius = r, center = center)
-                    drawCircle(
-                        color = VinylColors.AmberGold.copy(alpha = 0.25f),
-                        radius = r - 1f,
-                        center = center,
-                        style = Stroke(1.4f)
-                    )
-                    for (g in 1..4) {
-                        drawCircle(
-                            color = Color.White.copy(alpha = 0.06f),
-                            radius = r * (0.50f + g * 0.11f),
-                            center = center,
-                            style = Stroke(1f)
-                        )
-                    }
-                    drawCircle(color = VinylColors.AmberGold.copy(alpha = 0.85f), radius = r * 0.28f, center = center)
-                    drawCircle(color = VinylColors.ObsidianBg, radius = r * 0.08f, center = center)
-                }
-
-                // Front square cover sleeve with soft shadow
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.84f)
-                        .aspectRatio(1f)
-                        .shadow(10.dp, RoundedCornerShape(12.dp))
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(VinylColors.ElevatedCard)
-                        .border(0.8.dp, VinylColors.GlassBorderBrush, RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Album,
-                        contentDescription = null,
-                        tint = VinylColors.AmberGold.copy(alpha = 0.4f),
-                        modifier = Modifier.size(44.dp)
-                    )
-                    if (!album.artworkUri.isNullOrBlank()) {
-                        AsyncImage(
-                            model = album.artworkUri,
-                            contentDescription = album.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = album.name,
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                color = VinylColors.MistText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = album.artist,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = VinylColors.MutedSlateText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                Icon(
+                    imageVector = Icons.Rounded.Album,
+                    contentDescription = null,
+                    tint = VinylColors.AmberGold.copy(alpha = 0.35f),
+                    modifier = Modifier.size(44.dp)
                 )
-                Text(
-                    text = "${album.tracks.size}首",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VinylColors.AmberGold
-                )
+                if (!album.artworkUri.isNullOrBlank()) {
+                    AsyncImage(
+                        model = album.artworkUri,
+                        contentDescription = album.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
         }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = album.name,
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+            color = VinylColors.MistText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = album.artist,
+            style = MaterialTheme.typography.labelMedium,
+            color = VinylColors.MutedSlateText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -366,23 +326,23 @@ fun ArtistCircleCard(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(6.dp),
+            .padding(vertical = 6.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier
-                .size(84.dp)
+                .size(82.dp)
+                .shadow(8.dp, CircleShape)
                 .clip(CircleShape)
-                .background(VinylColors.ElevatedCard)
-                .border(1.2.dp, VinylColors.AmberGold.copy(alpha = 0.42f), CircleShape),
+                .background(VinylColors.ElevatedCard),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Rounded.Person,
                 contentDescription = null,
-                tint = VinylColors.AmberGold.copy(alpha = 0.55f),
+                tint = VinylColors.AmberGold.copy(alpha = 0.45f),
                 modifier = Modifier.size(34.dp)
             )
             if (!artist.artworkUri.isNullOrBlank()) {
@@ -394,7 +354,7 @@ fun ArtistCircleCard(
                 )
             }
         }
-        Spacer(modifier = Modifier.height(7.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = artist.name,
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
@@ -428,17 +388,11 @@ fun TrackRowItem(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
-    val rowBg = if (isCurrentTrack) {
-        VinylColors.AmberGold.copy(alpha = 0.11f)
-    } else {
-        Color.Transparent
-    }
-
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(rowBg)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (isCurrentTrack) VinylColors.AmberGold.copy(alpha = 0.10f) else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -447,14 +401,14 @@ fun TrackRowItem(
             CoverArtwork(
                 artworkUri = track.artworkUri,
                 contentDescription = track.title,
-                size = 50.dp,
-                cornerRadius = 11.dp
+                size = 48.dp,
+                cornerRadius = 9.dp
             )
             if (isCurrentTrack) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .clip(RoundedCornerShape(11.dp))
+                        .clip(RoundedCornerShape(9.dp))
                         .background(VinylColors.ObsidianBg.copy(alpha = 0.50f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -462,7 +416,7 @@ fun TrackRowItem(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = null,
                         tint = VinylColors.AmberGold,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(21.dp)
                     )
                 }
             }
@@ -489,13 +443,13 @@ fun TrackRowItem(
                 if (isCachedOffline) {
                     Icon(
                         imageVector = Icons.Rounded.CloudDone,
-                        contentDescription = "已离线缓存",
+                        contentDescription = null,
                         tint = VinylColors.LosslessEmerald,
-                        modifier = Modifier.size(13.dp)
+                        modifier = Modifier.size(12.dp)
                     )
                 }
                 Text(
-                    text = "${track.artist} · ${track.sourceLabel}",
+                    text = "${track.artist} · ${track.album}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = VinylColors.MutedSlateText,
                     maxLines = 1,
@@ -505,16 +459,7 @@ fun TrackRowItem(
             }
         }
 
-        Spacer(modifier = Modifier.width(4.dp))
-
-        if (track.durationMs > 0L) {
-            Text(
-                text = Track.formatDuration(track.durationMs),
-                style = MaterialTheme.typography.labelMedium,
-                color = VinylColors.DimText,
-                maxLines = 1
-            )
-        }
+        Spacer(modifier = Modifier.width(6.dp))
 
         IconButton(
             onClick = onToggleFavorite,
@@ -524,7 +469,7 @@ fun TrackRowItem(
                 imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 contentDescription = "收藏",
                 tint = if (isFavorite) VinylColors.AmberGold else VinylColors.DimText,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
 
@@ -535,9 +480,9 @@ fun TrackRowItem(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = "更多操作",
-                    tint = VinylColors.MutedSlateText,
-                    modifier = Modifier.size(20.dp)
+                    contentDescription = "更多",
+                    tint = VinylColors.DimText,
+                    modifier = Modifier.size(19.dp)
                 )
             }
 
@@ -568,7 +513,7 @@ fun TrackRowItem(
                 )
                 if (track.isRemoteStream && onCacheOffline != null) {
                     DropdownMenuItem(
-                        text = { Text(if (isCachedOffline) "重新离线缓存" else "离线缓存此曲", color = VinylColors.MistText) },
+                        text = { Text(if (isCachedOffline) "重新离线缓存" else "离线缓存", color = VinylColors.MistText) },
                         leadingIcon = {
                             Icon(Icons.Rounded.CloudDownload, contentDescription = null, tint = VinylColors.LosslessEmerald)
                         },
@@ -579,7 +524,7 @@ fun TrackRowItem(
                     )
                 }
                 DropdownMenuItem(
-                    text = { Text(if (isFavorite) "取消收藏" else "加入收藏", color = VinylColors.MistText) },
+                    text = { Text(if (isFavorite) "取消收藏" else "收藏", color = VinylColors.MistText) },
                     leadingIcon = {
                         Icon(
                             if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -607,10 +552,7 @@ fun TrackRowItem(
 }
 
 /**
- * Floating Smoked-Glass Mini-Player supporting:
- * - Horizontal swipe left/right to skip Next / Previous track (with haptic feedback)
- * - Vertical swipe up or tap to expand full-screen Now Playing
- * - Spinning miniature vinyl cover + dynamic cover-derived luminous border
+ * Ultra-sleek floating glass mini-player (swipe left/right to skip, swipe up or tap to expand).
  */
 @Composable
 fun GlassMiniPlayerBar(
@@ -627,26 +569,12 @@ fun GlassMiniPlayerBar(
 ) {
     val haptic = LocalHapticFeedback.current
     val ambient = rememberCoverAmbientColor(track.artworkUri)
-    val animatedBorder by animateColorAsState(
-        targetValue = ambient.copy(alpha = 0.55f),
+    val animatedTint by animateColorAsState(
+        targetValue = ambient,
         animationSpec = tween(550),
-        label = "miniBorder"
+        label = "miniTint"
     )
     val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-
-    var miniSpin by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(isPlaying) {
-        if (!isPlaying) return@LaunchedEffect
-        var lastNs = 0L
-        while (true) {
-            withFrameNanos { ns ->
-                if (lastNs != 0L) {
-                    miniSpin = (miniSpin + ((ns - lastNs) / 1_000_000_000f) * 32f) % 360f
-                }
-                lastNs = ns
-            }
-        }
-    }
 
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
@@ -654,15 +582,15 @@ fun GlassMiniPlayerBar(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
             .pointerInput(track.stableKey) {
                 detectHorizontalDragGestures(
                     onDragStart = { dragX = 0f },
                     onDragEnd = {
-                        if (dragX < -75f) {
+                        if (dragX < -70f) {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onSkipNext()
-                        } else if (dragX > 75f) {
+                        } else if (dragX > 70f) {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onSkipPrevious()
                         }
@@ -676,9 +604,7 @@ fun GlassMiniPlayerBar(
                 detectVerticalDragGestures(
                     onDragStart = { dragY = 0f },
                     onDragEnd = {
-                        if (dragY < -55f) {
-                            onExpand()
-                        }
+                        if (dragY < -50f) onExpand()
                         dragY = 0f
                     },
                     onDragCancel = { dragY = 0f },
@@ -686,67 +612,31 @@ fun GlassMiniPlayerBar(
                 )
             }
             .clickable(onClick = onExpand),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = VinylColors.GlassCard,
-        border = BorderStroke(1.dp, animatedBorder),
-        shadowElevation = 12.dp
+        border = BorderStroke(0.6.dp, VinylColors.GlassBorderBrush),
+        shadowElevation = 14.dp
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.4.dp),
-                color = VinylColors.AmberGold,
-                trackColor = VinylColors.HairlineBorder.copy(alpha = 0.5f)
-            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
                         Brush.horizontalGradient(
-                            listOf(animatedBorder.copy(alpha = 0.16f), Color.Transparent)
+                            listOf(animatedTint.copy(alpha = 0.22f), Color.Transparent)
                         )
                     )
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                    .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Spinning mini vinyl cover
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .rotate(miniSpin)
-                        .clip(CircleShape)
-                        .background(Color(0xFF0A0D13))
-                        .border(1.5.dp, VinylColors.AmberGold.copy(alpha = 0.55f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (!track.artworkUri.isNullOrBlank()) {
-                        AsyncImage(
-                            model = track.artworkUri,
-                            contentDescription = track.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize(0.76f)
-                                .clip(CircleShape)
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Album,
-                            contentDescription = null,
-                            tint = VinylColors.AmberGold,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(VinylColors.ObsidianBg)
-                    )
-                }
+                CoverArtwork(
+                    artworkUri = track.artworkUri,
+                    contentDescription = track.title,
+                    size = 42.dp,
+                    cornerRadius = 9.dp
+                )
 
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(11.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -756,9 +646,8 @@ fun GlassMiniPlayerBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "${track.artist} · ${track.qualityInfo.badgeText}",
+                        text = track.artist,
                         style = MaterialTheme.typography.labelMedium,
                         color = VinylColors.MutedSlateText,
                         maxLines = 1,
@@ -766,16 +655,14 @@ fun GlassMiniPlayerBar(
                     )
                 }
 
-                Spacer(modifier = Modifier.width(4.dp))
-
                 Box(
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(38.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     if (isBuffering) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(34.dp),
-                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(30.dp),
+                            strokeWidth = 1.8.dp,
                             color = VinylColors.AmberGold
                         )
                     }
@@ -786,8 +673,8 @@ fun GlassMiniPlayerBar(
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (isPlaying) "暂停" else "播放",
-                            tint = VinylColors.ChampagneGold,
-                            modifier = Modifier.size(26.dp)
+                            tint = VinylColors.MistText,
+                            modifier = Modifier.size(25.dp)
                         )
                     }
                 }
@@ -797,24 +684,31 @@ fun GlassMiniPlayerBar(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSkipNext()
                     },
-                    modifier = Modifier.size(38.dp)
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "下一首",
-                        tint = VinylColors.MistText,
-                        modifier = Modifier.size(24.dp)
+                        tint = VinylColors.MutedSlateText,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
+
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.8.dp),
+                color = VinylColors.AmberGold,
+                trackColor = Color.Transparent
+            )
         }
     }
 }
 
 /**
- * Photorealistic luxury dark Hi-Fi vinyl turntable with beveled metallic platter rim,
- * micro-grooves, specular light sheen, circular cover label, brass spindle, and
- * damped pivoting S-shaped tonearm with glowing stylus indicator.
+ * Understated refined matte-black vinyl turntable with brushed titanium tonearm.
  */
 @Composable
 fun LuxuryVinylTurntable(
@@ -831,7 +725,7 @@ fun LuxuryVinylTurntable(
             withFrameNanos { frameNs ->
                 if (lastFrameNs != 0L) {
                     val deltaSec = (frameNs - lastFrameNs) / 1_000_000_000f
-                    rotationDegrees = (rotationDegrees + deltaSec * 20f) % 360f
+                    rotationDegrees = (rotationDegrees + deltaSec * 18f) % 360f
                 }
                 lastFrameNs = frameNs
             }
@@ -839,52 +733,20 @@ fun LuxuryVinylTurntable(
     }
 
     val tonearmAngle by animateFloatAsState(
-        targetValue = if (isPlaying) 21f else 0f,
+        targetValue = if (isPlaying) 20f else 0f,
         animationSpec = tween(durationMillis = 560, easing = FastOutSlowInEasing),
         label = "luxuryTonearm"
     )
 
     Box(
         modifier = modifier
-            .fillMaxWidth(0.82f)
+            .fillMaxWidth(0.80f)
             .aspectRatio(1f),
         contentAlignment = Alignment.Center
     ) {
-        // Outer plinth ambient shadow ring
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val r = size.minDimension / 2f
-            val center = Offset(size.width / 2f, size.height / 2f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        VinylColors.AmberGold.copy(alpha = if (isPlaying) 0.16f else 0.06f),
-                        Color.Transparent
-                    ),
-                    center = center,
-                    radius = r
-                ),
-                radius = r,
-                center = center
-            )
-            // Brushed aluminum platter bezel
-            drawCircle(
-                color = Color(0xFF1A202D),
-                radius = r * 0.93f,
-                center = center,
-                style = Stroke(width = 4.dp.toPx())
-            )
-            drawCircle(
-                color = VinylColors.ChampagneGold.copy(alpha = 0.28f),
-                radius = r * 0.93f,
-                center = center,
-                style = Stroke(width = 1.dp.toPx())
-            )
-        }
-
-        // Rotating vinyl record
         Box(
             modifier = Modifier
-                .fillMaxSize(0.89f)
+                .fillMaxSize(0.90f)
                 .rotate(rotationDegrees),
             contentAlignment = Alignment.Center
         ) {
@@ -894,50 +756,52 @@ fun LuxuryVinylTurntable(
 
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFF1E2433), Color(0xFF0C0F16), Color(0xFF05070B)),
+                        colors = listOf(Color(0xFF1D202B), Color(0xFF0D0F15), Color(0xFF06070B)),
                         center = center,
                         radius = r
                     ),
                     radius = r,
                     center = center
                 )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.10f),
+                    radius = r - 1f,
+                    center = center,
+                    style = Stroke(width = 1.2.dp.toPx())
+                )
 
-                // Micro-grooves with realistic lead-in & band breaks
-                val grooveCount = 18
+                val grooveCount = 16
                 for (i in 1..grooveCount) {
-                    val frac = 0.44f + 0.51f * (i.toFloat() / grooveCount)
-                    val isTrackGap = (i == 6 || i == 12)
+                    val frac = 0.45f + 0.50f * (i.toFloat() / grooveCount)
                     drawCircle(
-                        color = Color.White.copy(alpha = if (isTrackGap) 0.11f else 0.036f),
+                        color = Color.White.copy(alpha = if (i % 5 == 0) 0.075f else 0.028f),
                         radius = r * frac,
                         center = center,
-                        style = Stroke(width = if (isTrackGap) 1.5f else 0.9f)
+                        style = Stroke(width = 0.9f)
                     )
                 }
 
-                // Twin diagonal vinyl specular light cones
                 drawArc(
-                    color = VinylColors.ChampagneGold.copy(alpha = 0.11f),
+                    color = Color.White.copy(alpha = 0.06f),
                     startAngle = -52f,
-                    sweepAngle = 36f,
+                    sweepAngle = 34f,
                     useCenter = false,
-                    style = Stroke(width = r * 0.26f)
+                    style = Stroke(width = r * 0.25f)
                 )
                 drawArc(
-                    color = VinylColors.ChampagneGold.copy(alpha = 0.08f),
+                    color = Color.White.copy(alpha = 0.045f),
                     startAngle = 128f,
-                    sweepAngle = 36f,
+                    sweepAngle = 34f,
                     useCenter = false,
-                    style = Stroke(width = r * 0.26f)
+                    style = Stroke(width = r * 0.25f)
                 )
             }
 
-            // High-res circular vinyl label
             Box(
                 modifier = Modifier
-                    .fillMaxSize(0.45f)
+                    .fillMaxSize(0.46f)
                     .clip(CircleShape)
-                    .border(2.2.dp, VinylColors.AmberGold.copy(alpha = 0.78f), CircleShape)
+                    .border(1.5.dp, Color.White.copy(alpha = 0.16f), CircleShape)
                     .background(VinylColors.ElevatedCard),
                 contentAlignment = Alignment.Center
             ) {
@@ -952,84 +816,56 @@ fun LuxuryVinylTurntable(
                     Icon(
                         imageVector = Icons.Rounded.Album,
                         contentDescription = null,
-                        tint = VinylColors.AmberGold,
+                        tint = VinylColors.AmberGold.copy(alpha = 0.6f),
                         modifier = Modifier.size(38.dp)
                     )
                 }
-                // Center brass spindle
                 Box(
                     modifier = Modifier
-                        .size(20.dp)
+                        .size(18.dp)
                         .clip(CircleShape)
                         .background(VinylColors.ObsidianBg)
-                        .border(2.2.dp, VinylColors.ChampagneGold, CircleShape)
+                        .border(1.6.dp, VinylColors.ChampagneGold.copy(alpha = 0.7f), CircleShape)
                 )
             }
         }
 
-        // Articulated luxury brass tonearm overlay
+        // Refined minimalist brushed champagne-titanium tonearm
         Canvas(modifier = Modifier.fillMaxSize()) {
             val pivot = Offset(size.width * 0.90f, size.height * 0.13f)
             val rad = Math.toRadians((104f + tonearmAngle).toDouble())
-            val armLen = size.minDimension * 0.44f
+            val armLen = size.minDimension * 0.43f
             val elbow = Offset(
                 pivot.x + (cos(rad) * armLen).toFloat(),
                 pivot.y + (sin(rad) * armLen).toFloat()
             )
             val headRad = Math.toRadians((126f + tonearmAngle).toDouble())
             val tip = Offset(
-                elbow.x + (cos(headRad) * (size.minDimension * 0.12f)).toFloat(),
-                elbow.y + (sin(headRad) * (size.minDimension * 0.12f)).toFloat()
-            )
-            // Counterweight behind pivot
-            val backRad = rad + Math.PI
-            val counterEnd = Offset(
-                pivot.x + (cos(backRad) * (size.minDimension * 0.08f)).toFloat(),
-                pivot.y + (sin(backRad) * (size.minDimension * 0.08f)).toFloat()
+                elbow.x + (cos(headRad) * (size.minDimension * 0.11f)).toFloat(),
+                elbow.y + (sin(headRad) * (size.minDimension * 0.11f)).toFloat()
             )
 
-            // Counterweight rod & cylinder
-            drawLine(
-                color = Color(0xFF8B93A6),
-                start = pivot,
-                end = counterEnd,
-                strokeWidth = 8.dp.toPx(),
-                cap = StrokeCap.Butt
-            )
-            // Gimbal housing
-            drawCircle(color = Color(0xFF1D2331), radius = 15.dp.toPx(), center = pivot)
+            drawCircle(color = Color(0xFF1F232F), radius = 12.dp.toPx(), center = pivot)
             drawCircle(
-                color = VinylColors.ChampagneGold.copy(alpha = 0.78f),
-                radius = 15.dp.toPx(),
+                color = Color.White.copy(alpha = 0.26f),
+                radius = 12.dp.toPx(),
                 center = pivot,
-                style = Stroke(width = 2.dp.toPx())
+                style = Stroke(width = 1.5.dp.toPx())
             )
-            drawCircle(color = VinylColors.AmberGold, radius = 5.dp.toPx(), center = pivot)
-
-            // Metallic tonearm tube
             drawLine(
-                color = VinylColors.ChampagneGold.copy(alpha = 0.92f),
+                color = Color(0xFFD5D9E4).copy(alpha = 0.85f),
                 start = pivot,
                 end = elbow,
-                strokeWidth = 3.6.dp.toPx(),
+                strokeWidth = 2.8.dp.toPx(),
                 cap = StrokeCap.Round
             )
-            // Headshell cartridge
             drawLine(
-                color = VinylColors.AmberGold,
+                color = VinylColors.ChampagneGold,
                 start = elbow,
                 end = tip,
-                strokeWidth = 7.dp.toPx(),
+                strokeWidth = 5.5.dp.toPx(),
                 cap = StrokeCap.Round
             )
-            // Glowing stylus LED when playing
-            if (isPlaying) {
-                drawCircle(
-                    color = VinylColors.ChampagneGold,
-                    radius = 3.2.dp.toPx(),
-                    center = tip
-                )
-            }
         }
     }
 }
@@ -1037,11 +873,11 @@ fun LuxuryVinylTurntable(
 @Composable
 fun rememberCoverAmbientColor(artworkUri: String?): Color {
     val context = LocalContext.current
-    var ambientColor by remember(artworkUri) { mutableStateOf(Color(0xFF231A0F)) }
+    var ambientColor by remember(artworkUri) { mutableStateOf(Color(0xFF211C15)) }
 
     LaunchedEffect(artworkUri) {
         if (artworkUri.isNullOrBlank()) {
-            ambientColor = Color(0xFF231A0F)
+            ambientColor = Color(0xFF211C15)
             return@LaunchedEffect
         }
         val extracted = withContext(Dispatchers.IO) {

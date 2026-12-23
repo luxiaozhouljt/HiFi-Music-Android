@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="obsidian_bg">#07090E</color>
-    <color name="slate_card">#10141F</color>
-    <color name="amber_gold">#E5A93B</color>
+    <color name="obsidian_bg">#08090D</color>
+    <color name="slate_card">#12151F</color>
+    <color name="amber_gold">#E6B45A</color>
 </resources>

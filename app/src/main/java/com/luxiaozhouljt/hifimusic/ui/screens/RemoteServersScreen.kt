@@ -1,6 +1,5 @@
 package com.luxiaozhouljt.hifimusic.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -30,11 +31,9 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.NetworkCheck
-import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,7 +43,6 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -76,6 +74,7 @@ import java.util.UUID
 @Composable
 fun RemoteServersScreen(
     uiState: MusicUiState,
+    onBack: () -> Unit,
     onSaveServer: (RemoteServerConfig, Boolean) -> Unit,
     onDeleteServer: (String) -> Unit,
     onSyncServer: (String) -> Unit,
@@ -88,145 +87,63 @@ fun RemoteServersScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(VinylColors.ObsidianBg)
+            .statusBarsPadding()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("电脑远程曲库", style = MaterialTheme.typography.headlineMedium, color = VinylColors.MistText)
-                Text(
-                    text = "Navidrome / OpenSubsonic · WebDAV",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = VinylColors.MutedSlateText
-                )
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = VinylColors.MistText)
             }
-            Button(
-                onClick = { showAddDialog = true },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = VinylColors.AmberGold,
-                    contentColor = VinylColors.ObsidianBg
-                ),
-                shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("添加服务器", fontWeight = FontWeight.Bold)
+            Text("远程曲库", style = MaterialTheme.typography.titleLarge, color = VinylColors.MistText, modifier = Modifier.weight(1f))
+            IconButton(onClick = { showAddDialog = true }) {
+                Icon(Icons.Rounded.Add, contentDescription = "添加服务器", tint = VinylColors.AmberGold)
             }
         }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Network Quality Strip
-            item(key = "remote_network_strip") {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = VinylColors.SlateCard,
-                    border = BorderStroke(0.75.dp, VinylColors.HairlineBorder)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+        if (uiState.remoteServers.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Rounded.Dns, contentDescription = null, tint = VinylColors.DimText, modifier = Modifier.size(40.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text("尚未添加远程服务器", style = MaterialTheme.typography.titleMedium, color = VinylColors.MutedSlateText)
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(
+                        onClick = { showAddDialog = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = VinylColors.ObsidianBg),
+                        shape = RoundedCornerShape(20.dp)
                     ) {
-                        Icon(
-                            imageVector = if (uiState.isOnWifi) Icons.Rounded.Wifi else Icons.Rounded.SignalCellularAlt,
-                            contentDescription = null,
-                            tint = if (uiState.isOnWifi) VinylColors.OnlineGreen else VinylColors.AmberGold,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (uiState.isOnWifi) "当前处于 Wi-Fi / 非计费网络" else "当前处于移动数据网络",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = VinylColors.MistText
-                            )
-                            Text(
-                                text = if (uiState.isOnWifi) {
-                                    "Navidrome 自动采用原码无损直出（FLAC/WAV）"
-                                } else {
-                                    "Navidrome 将按各服务器配置的省流码率策略播放"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = VinylColors.MutedSlateText
-                            )
-                        }
+                        Text("添加服务器", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
-
-            if (uiState.remoteServers.isEmpty()) {
-                item(key = "remote_empty_card") {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = VinylColors.GlassCard,
-                        border = BorderStroke(0.9.dp, VinylColors.AmberGold.copy(alpha = 0.35f))
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Dns,
-                                contentDescription = null,
-                                tint = VinylColors.AmberGold,
-                                modifier = Modifier.size(34.dp)
-                            )
-                            Text(
-                                text = "出门在外随时听电脑本地无损库",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = VinylColors.MistText
-                            )
-                            Text(
-                                text = "推荐方案：电脑端运行免费开源的 Navidrome（端口 4533）或 Alist WebDAV（端口 5244），手机与电脑同时登录 Tailscale 异地组网，填入电脑的 100.x.y.z 内网地址即可无公网 IP 流畅播放与离线缓存。",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = VinylColors.MutedSlateText
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Button(
-                                onClick = { showAddDialog = true },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = VinylColors.AmberGold,
-                                    contentColor = VinylColors.ObsidianBg
-                                ),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text("立即添加电脑服务器", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            } else {
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 items(items = uiState.remoteServers, key = { it.id }) { srv ->
                     val status = uiState.serverStatuses[srv.id]
                     val isSyncing = srv.id in uiState.syncingServerIds
                     val trackCount = uiState.remoteTracks.count { it.remoteServerId == srv.id }
 
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = VinylColors.GlassCard,
-                        border = BorderStroke(0.85.dp, VinylColors.GlassBorderBrush)
+                        shape = RoundedCornerShape(16.dp),
+                        color = VinylColors.SlateCard,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
+                            modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(
                                     modifier = Modifier
-                                        .size(10.dp)
+                                        .size(8.dp)
                                         .clip(CircleShape)
                                         .background(
                                             when {
@@ -245,17 +162,11 @@ fun RemoteServersScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = VinylColors.AmberContainer
-                                ) {
-                                    Text(
-                                        text = if (srv.type == RemoteServerType.NAVIDROME_SUBSONIC) "Navidrome" else "WebDAV",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = VinylColors.ChampagneGold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
+                                Text(
+                                    text = if (srv.type == RemoteServerType.NAVIDROME_SUBSONIC) "Navidrome" else "WebDAV",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VinylColors.AmberGold
+                                )
                             }
 
                             Text(
@@ -268,13 +179,8 @@ fun RemoteServersScreen(
 
                             Text(
                                 text = buildString {
-                                    append("已同步 $trackCount 首曲目")
-                                    if (srv.type == RemoteServerType.NAVIDROME_SUBSONIC) {
-                                        append(" · 流量策略：${srv.cellularPolicy.label}")
-                                    }
-                                    if (status != null) {
-                                        append(" · ${status.summary}")
-                                    }
+                                    append("$trackCount 首")
+                                    if (status != null) append(" · ${status.summary}")
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (status?.ok == false) VinylColors.ErrorCrimson else VinylColors.DimText
@@ -288,66 +194,35 @@ fun RemoteServersScreen(
                                 Button(
                                     onClick = { onSyncServer(srv.id) },
                                     enabled = !isSyncing,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = VinylColors.AmberGold,
-                                        contentColor = VinylColors.ObsidianBg
-                                    ),
+                                    colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = VinylColors.ObsidianBg),
                                     shape = RoundedCornerShape(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                                 ) {
                                     if (isSyncing) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(15.dp),
-                                            strokeWidth = 2.dp,
-                                            color = VinylColors.ObsidianBg
-                                        )
+                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = VinylColors.ObsidianBg)
                                     } else {
-                                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(15.dp))
                                     }
                                     Spacer(modifier = Modifier.width(5.dp))
-                                    Text(if (isSyncing) "同步中…" else "同步曲库", fontWeight = FontWeight.SemiBold)
+                                    Text(if (isSyncing) "同步中" else "同步", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                                 }
 
-                                OutlinedButton(
-                                    onClick = { onTestServer(srv) {} },
-                                    border = BorderStroke(0.8.dp, VinylColors.HairlineBorder),
-                                    shape = RoundedCornerShape(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                ) {
-                                    Icon(Icons.Rounded.NetworkCheck, contentDescription = null, tint = VinylColors.ChampagneGold, modifier = Modifier.size(16.dp))
+                                TextButton(onClick = { onTestServer(srv) {} }) {
+                                    Icon(Icons.Rounded.NetworkCheck, contentDescription = null, tint = VinylColors.MutedSlateText, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("测速", color = VinylColors.MistText, style = MaterialTheme.typography.labelMedium)
+                                    Text("测速", color = VinylColors.MutedSlateText)
                                 }
 
                                 Spacer(modifier = Modifier.weight(1f))
 
-                                IconButton(onClick = { editingServer = srv }) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = "编辑", tint = VinylColors.MutedSlateText)
+                                IconButton(onClick = { editingServer = srv }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "编辑", tint = VinylColors.MutedSlateText, modifier = Modifier.size(18.dp))
                                 }
-                                IconButton(onClick = { onDeleteServer(srv.id) }) {
-                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除", tint = VinylColors.ErrorCrimson)
+                                IconButton(onClick = { onDeleteServer(srv.id) }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除", tint = VinylColors.DimText, modifier = Modifier.size(19.dp))
                                 }
                             }
                         }
-                    }
-                }
-            }
-
-            // Practical Connection Guide Card
-            item(key = "remote_tips_card") {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = VinylColors.SlateCard,
-                    border = BorderStroke(0.75.dp, VinylColors.HairlineBorder)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Text("外网访问电脑音乐库速查", style = MaterialTheme.typography.titleMedium, color = VinylColors.ChampagneGold)
-                        Text("• 电脑服务端：推荐 Navidrome（自动读封面、无损直出、同步歌词与按流量转码）；或 Alist / OpenList / NAS WebDAV。", style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText)
-                        Text("• 手机外网直连：无公网 IP 推荐两端安装 Tailscale 填 100.x.y.z；有公网 IPv6 / VPS 可用 DDNS 或 FRP 填 HTTPS 域名。", style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText)
-                        Text("• 离线省流：进入任意专辑页点击「离线缓存整张专辑」，地铁或飞行模式同样流畅无损播放。", style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText)
                     }
                 }
             }
@@ -389,7 +264,7 @@ private fun AddEditServerDialog(
 ) {
     val stableId = remember(initial) { initial?.id ?: "srv_${UUID.randomUUID().toString().take(8)}" }
     var serverType by remember(initial) { mutableStateOf(initial?.type ?: RemoteServerType.NAVIDROME_SUBSONIC) }
-    var name by remember(initial) { mutableStateOf(initial?.name ?: "家里电脑曲库") }
+    var name by remember(initial) { mutableStateOf(initial?.name ?: "") }
     var baseUrl by remember(initial) { mutableStateOf(initial?.baseUrl ?: "") }
     var username by remember(initial) { mutableStateOf(initial?.username ?: "") }
     var password by remember(initial) { mutableStateOf(initial?.password ?: "") }
@@ -424,7 +299,7 @@ private fun AddEditServerDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = VinylColors.ElevatedCard,
-        title = { Text(if (initial == null) "添加电脑音乐服务器" else "编辑服务器配置", color = VinylColors.MistText) },
+        title = { Text(if (initial == null) "添加服务器" else "编辑服务器", color = VinylColors.MistText) },
         text = {
             Column(
                 modifier = Modifier
@@ -436,11 +311,12 @@ private fun AddEditServerDialog(
                     FilterChip(
                         selected = serverType == RemoteServerType.NAVIDROME_SUBSONIC,
                         onClick = { serverType = RemoteServerType.NAVIDROME_SUBSONIC },
-                        label = { Text("Navidrome / Subsonic") },
+                        label = { Text("Navidrome") },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = VinylColors.AmberContainer,
                             selectedLabelColor = VinylColors.ChampagneGold
-                        )
+                        ),
+                        border = null
                     )
                     FilterChip(
                         selected = serverType == RemoteServerType.WEBDAV,
@@ -449,7 +325,8 @@ private fun AddEditServerDialog(
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = VinylColors.AmberContainer,
                             selectedLabelColor = VinylColors.ChampagneGold
-                        )
+                        ),
+                        border = null
                     )
                 }
 
@@ -457,7 +334,7 @@ private fun AddEditServerDialog(
                     value = name,
                     onValueChange = { name = it },
                     singleLine = true,
-                    label = { Text("显示名称") },
+                    label = { Text("名称") },
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -465,17 +342,8 @@ private fun AddEditServerDialog(
                     value = baseUrl,
                     onValueChange = { baseUrl = it },
                     singleLine = true,
-                    label = { Text("服务器地址 (URL)") },
-                    placeholder = {
-                        Text(
-                            if (serverType == RemoteServerType.NAVIDROME_SUBSONIC) {
-                                "http://100.x.y.z:4533"
-                            } else {
-                                "http://100.x.y.z:5244/dav"
-                            },
-                            color = VinylColors.DimText
-                        )
-                    },
+                    label = { Text("服务器地址") },
+                    placeholder = { Text("https://music.example.com", color = VinylColors.DimText) },
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -483,7 +351,7 @@ private fun AddEditServerDialog(
                     value = username,
                     onValueChange = { username = it },
                     singleLine = true,
-                    label = { Text("用户名") },
+                    label = { Text("账号") },
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -497,7 +365,7 @@ private fun AddEditServerDialog(
                         IconButton(onClick = { showPassword = !showPassword }) {
                             Icon(
                                 if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                contentDescription = "显示或隐藏密码",
+                                contentDescription = null,
                                 tint = VinylColors.MutedSlateText
                             )
                         }
@@ -511,8 +379,7 @@ private fun AddEditServerDialog(
                         value = rootPath,
                         onValueChange = { rootPath = it },
                         singleLine = true,
-                        label = { Text("音乐根目录路径") },
-                        placeholder = { Text("/Music", color = VinylColors.DimText) },
+                        label = { Text("音乐目录") },
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -521,17 +388,14 @@ private fun AddEditServerDialog(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Wi-Fi 原码无损直出", color = VinylColors.MistText, modifier = Modifier.weight(1f))
+                        Text("Wi-Fi 原码无损", color = VinylColors.MistText, modifier = Modifier.weight(1f))
                         Switch(
                             checked = wifiRaw,
                             onCheckedChange = { wifiRaw = it },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = VinylColors.ObsidianBg,
-                                checkedTrackColor = VinylColors.AmberGold
-                            )
+                            colors = SwitchDefaults.colors(checkedThumbColor = VinylColors.ObsidianBg, checkedTrackColor = VinylColors.AmberGold)
                         )
                     }
-                    Text("移动流量转码策略", style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText)
+                    Text("移动网络码率", style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         CellularBitratePolicy.entries.forEach { policy ->
                             FilterChip(
@@ -541,14 +405,14 @@ private fun AddEditServerDialog(
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = VinylColors.AmberContainer,
                                     selectedLabelColor = VinylColors.ChampagneGold
-                                )
+                                ),
+                                border = null
                             )
                         }
                     }
                 }
 
-                // Inline connectivity check
-                OutlinedButton(
+                TextButton(
                     onClick = {
                         testing = true
                         testResult = null
@@ -557,33 +421,28 @@ private fun AddEditServerDialog(
                             testResult = res
                         }
                     },
-                    enabled = baseUrl.isNotBlank() && !testing,
-                    border = BorderStroke(0.85.dp, VinylColors.AmberGold.copy(alpha = 0.6f)),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    enabled = baseUrl.isNotBlank() && !testing
                 ) {
                     if (testing) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = VinylColors.AmberGold)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("正在测试连接…", color = VinylColors.ChampagneGold)
-                    } else {
-                        Icon(Icons.Rounded.NetworkCheck, contentDescription = null, tint = VinylColors.AmberGold, modifier = Modifier.size(17.dp))
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = VinylColors.AmberGold)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("测试服务器连通性", color = VinylColors.ChampagneGold)
+                        Text("测试中…", color = VinylColors.ChampagneGold)
+                    } else {
+                        Text("测试连接", color = VinylColors.AmberGold)
                     }
                 }
 
                 testResult?.let { res ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = if (res.ok) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                            if (res.ok) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
                             contentDescription = null,
                             tint = if (res.ok) VinylColors.OnlineGreen else VinylColors.ErrorCrimson,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = res.detail,
+                            text = res.summary,
                             style = MaterialTheme.typography.labelMedium,
                             color = if (res.ok) VinylColors.OnlineGreen else VinylColors.ErrorCrimson
                         )
@@ -595,12 +454,9 @@ private fun AddEditServerDialog(
             Button(
                 onClick = { onSave(buildConfig()) },
                 enabled = baseUrl.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = VinylColors.AmberGold,
-                    contentColor = VinylColors.ObsidianBg
-                )
+                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = VinylColors.ObsidianBg)
             ) {
-                Text("保存并同步", fontWeight = FontWeight.Bold)
+                Text("保存", fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {

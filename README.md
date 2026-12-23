@@ -1,41 +1,34 @@
-# VinylHiFi (`HiFi-Music-Android`) v2.0
+# 星弦 (`HiFi-Music-Android`) v3.0
 
-一款免费、无广告、无内置失效外链、**奢华暗黑黑胶 + 流光毛玻璃**沉浸风的 Android 原生 Hi-Fi 音乐播放器。原生支持 **手机本机无损曲库** + **电脑远程曲库直连（Navidrome / OpenSubsonic & WebDAV）**，出门在外即可畅听家里电脑的无损音乐并一键离线缓存。
-
----
-
-## 一、核心亮点（v2.0 旗舰重构）
-
-1. **奢华暗黑黑胶 + 流光毛玻璃 UI 与交互**
-   - **动态封面流光背景**：全局曜石黑 `#07090E` + 琥珀金 `#E5A93B`，播放页与专辑详情页根据当前专辑封面实时生成高半径模糊背景与 Palette 呼吸光晕；
-   - **写实黑胶唱机 + 三态沉浸舞台**：
-     - **黑胶唱机态**：微纹唱片、金属拉丝盘缘、双高光反射、阻尼落针唱臂，支持**左右横滑直接切歌**与细腻触觉反馈（Haptic）；
-     - **母带仪表态**：大尺寸圆角封面 + **零录音权限真实 PCM 音频可视化**（通过 Media3 内部 `AudioSpectrumProcessor` 直采音频能量，支持 **16 频段峰值保持频谱柱** 与 **复古双声道 L/R 模拟 VU 指针表** 一键切换）；
-     - **沉浸逐行歌词态**：Apple Music 风格景深渐隐（当前行高亮放大、远行柔和渐隐）、双语同步渲染、手指滑动毛玻璃时间轴一键跳转与 3.5 秒自动恢复跟随；
-   - **Hi-Fi 音频信号链面板**：点击播放页音质胶囊，直观展示「音源 → 缓存/传输 → 解码采样率与码率 → 硬件 AudioFX 均衡器 → AudioTrack」全链路真实参数；
-   - **手势与微交互**：底部悬浮毛玻璃播控条支持**左右横滑切歌、上滑拉起全屏页**；全屏播放页支持**下拉跟手收起**、进度条拖动弹出放大时间气泡；
-   - **2 列黑胶封套专辑墙 & 圆形歌手墙**：告别单调纯文字列表，专辑封面带黑胶微露边设计，点击进入全屏模糊专辑详情页。
-
-2. **电脑本地音乐库外网播放方案（原生集成）**
-   - **Navidrome / OpenSubsonic 协议（主力推荐）**：支持盐值 MD5 Token 安全鉴权、实时连通性测速（显示 ms 延迟）、完整专辑/歌手/封面同步、OpenSubsonic 同步歌词与星标收藏双向同步；支持 **Wi-Fi 原码无损直出（FLAC/WAV）+ 移动网络自动省流转码（320k/192k/128k）**；
-   - **WebDAV 协议（补充）**：原生 `PROPFIND` 递归扫描 Alist / OpenList / Caddy / Rclone / 群晖与飞牛 NAS 目录，自动匹配同目录 `cover.jpg` 封面与同名 `.lrc` 歌词，ExoPlayer 与 Coil 透明注入 Basic Auth；
-   - **整张专辑 / 单曲一键离线缓存**：基于 Media3 `SimpleCache` + `CacheWriter`，出门前可把电脑里的无损专辑缓存到手机，地铁/飞行模式零流量流畅播放。
-
-3. **纯净零内置失效曲库**
-   - 已彻底移除失效外网演示曲库与冗余占位音频，包体更轻、首启零报错，直接引导扫描手机本地音乐或接入电脑 Navidrome / WebDAV。
+一款免费、无广告、纯净极简暗黑 Hi-Fi 风格的 Android 原生音乐播放器。原生支持 **本机无损曲库** 与 **电脑远程曲库直连（Navidrome / OpenSubsonic & WebDAV）**，支持 Wi-Fi 原码无损直出、移动网络自适应码率转码与整张专辑离线缓存。
 
 ---
 
-## 二、如何在手机出门在外连接电脑本地音乐库？
+## 一、核心体验（v3.0 极简双栏重构）
 
-推荐零公网 IP、最省心安全的成熟组合：
+1. **极简双栏导航，界面克制纯粹**
+   - **「发现」**：顶部直接集成胶囊搜索框（支持歌名/歌手/专辑/音质标签实时防串数据搜索），下方呈现继续聆听、最近播放与 2 列黑胶封套专辑墙；
+   - **「我的」**：2×2 清晰入口（全部曲库 / 我喜欢的 / 最近播放 / 离线缓存）、自建与导入歌单（M3U / M3U8 / JSON），以及统一收纳的远程曲库、设置与关于/开源协议；
+   - **「设置」**：集中管理远程曲库、本机扫描与短音频/目录过滤、硬件均衡器、睡眠定时、播放倍速与缓存清理，无冗杂装饰与广告弹窗。
 
-1. **电脑端部署音乐服务**：
-   - 下载开源轻量服务端 **[Navidrome](https://www.navidrome.org/)**（Windows 单文件直接运行，内存仅约 30 MB），将音乐目录指向电脑本地音乐文件夹（如 `D:\Music`），默认监听端口 `4533`；
-   - 或使用 **Alist / OpenList / NAS WebDAV** 暴露音乐目录。
-2. **打通手机与电脑外网连接（任选其一）**：
-   - **方案 A（强烈推荐，无需公网 IP）**：电脑与手机分别安装 **[Tailscale](https://tailscale.com/)** 并登录同一账号，电脑获得固定内网 IP（如 `100.x.y.z`），手机打开 VinylHiFi → 「远程」→ 添加服务器填入 `http://100.x.y.z:4533` 与账号密码即可；
-   - **方案 B（手机免开 VPN）**：若家宽有公网 IPv6 或自备轻量 VPS（FRP），配置 DDNS + HTTPS 域名后，直接填入 `https://music.yourdomain.com` 即可直连。
+2. **沉浸式播放舞台**
+   - 动态专辑封面流光氛围背景 + 曜石黑 `#08090D` / 琥珀金 `#E6B45A` 视觉体系；
+   - 支持 **封面 / 黑胶 / 歌词** 三态切换：点击封面可切换隐藏或开启 **零录音权限真实 PCM 16 频段频谱 / 复古双声道 VU 指针表**；支持景深渐隐双语歌词、拖动时间线一键跳转、下拉收起与左右横滑切歌；
+   - 完整 Media3 前台播放服务（`MediaSessionService`），支持锁屏与通知栏播控、音频焦点管理、拔耳机/断蓝牙自动暂停、队列排序与断点续播。
+
+3. **电脑本地音乐库外网播放**
+   - **Navidrome / OpenSubsonic**：支持盐值 MD5 Token 鉴权、实时测速、专辑/歌手/同步歌词与收藏同步，以及 Wi-Fi 原码无损 + 移动网络省流转码；
+   - **WebDAV**：原生 `PROPFIND` 递归扫描目录，自动匹配封面与同名 `.lrc` 歌词，透明注入 Basic Auth；
+   - **离线缓存**：基于 Media3 `SimpleCache` + `CacheWriter`，支持单曲与整张专辑一键离线缓存。
+
+---
+
+## 二、手机外网连接电脑曲库（常用方案）
+
+1. **电脑端部署服务端**：运行轻量开源的 **[Navidrome](https://www.navidrome.org/)**（指向本地音乐文件夹，默认端口 `4533`）或任意 WebDAV 服务；
+2. **外网连接方式（任选其一）**：
+   - **Tailscale 异地组网**：电脑与手机安装 [Tailscale](https://tailscale.com/) 并登录同一账号，在「星弦 → 我的 → 远程曲库」添加 `http://100.x.y.z:4533`；
+   - **自有云服务器转发（FRP + HTTPS）**：通过 `frps` / `frpc` 配合 Caddy 自动申请 HTTPS 证书，在远程曲库填入 `https://music.yourdomain.com` 即可免 VPN 直连。
 
 ---
 
@@ -43,18 +36,18 @@
 
 ```text
 HiFi-Music-Android/
-├── core-music/                 # 纯 Kotlin/JVM 模块（25 项纯逻辑单测本地 & CI 全绿）
+├── core-music/                 # 纯 Kotlin/JVM 模块（25 项单元测试）
 │   ├── model/                  # Track 复合稳定键、真实音质分级、专辑/歌手分组、远程服务器配置
-│   ├── remote/                 # SubsonicProtocol (MD5 鉴权/转码/歌词解析) & WebDavProtocol (XML PROPFIND)
+│   ├── remote/                 # SubsonicProtocol (MD5 鉴权/转码/歌词) & WebDavProtocol (XML PROPFIND)
 │   ├── lyrics/                 # LrcParser (UTF-8 BOM / GBK / 多时间戳 / 双语合并 / 二分查找)
-│   ├── playlist/               # M3U / M3U8 / JSON 解析与回写导出
-│   ├── queue/                  # 队列状态机（顺序 / 循环 / 单曲 / Fisher-Yates 无重复洗牌 / 插播 / 拖拽 / 删除边界）
-│   └── library/                # 优先高音质去重、短音频与目录过滤、多字段搜索、RequestSequenceGuard 防串数据
+│   ├── playlist/               # M3U / M3U8 / JSON 解析与导出
+│   ├── queue/                  # 队列状态机（顺序 / 循环 / 单曲 / Fisher-Yates 洗牌 / 插播 / 拖拽）
+│   └── library/                # 高音质优先去重、短音频与目录过滤、多字段搜索、RequestSequenceGuard
 ├── app/                        # Android 原生应用（minSdk 26 / targetSdk 35 / compileSdk 37.1）
-│   ├── data/                   # AtomicFile 原子持久化、MediaStore 本地扫库、Navidrome & WebDAV 客户端
-│   ├── player/                 # MediaSessionService、AudioSpectrumProcessor (零权限 PCM FFT/VU)、SimpleCache、AudioFX EQ
-│   ├── viewmodel/              # 单向不可变 StateFlow、自适应网络画质、离线预缓存进度、精细错误恢复
-│   └── ui/                     # Jetpack Compose Material 3 奢华暗黑黑胶 UI 与手势交互
+│   ├── data/                   # AtomicFile 原子持久化、MediaStore 扫库、Navidrome & WebDAV 客户端
+│   ├── player/                 # MediaSessionService、AudioSpectrumProcessor、SimpleCache、AudioFX EQ
+│   ├── viewmodel/              # 单向不可变 StateFlow、离线预缓存、精细错误恢复
+│   └── ui/                     # Jetpack Compose Material 3 极简暗黑 Hi-Fi UI
 └── .github/workflows/
     └── build-android.yml       # 自动单测 -> Android Lint -> 签名 Release APK -> Artifact / Tag Release
 ```
@@ -69,6 +62,6 @@ HiFi-Music-Android/
 
 ## 四、真机安装与开源协议
 
-1. 从 GitHub Releases 下载已签名的 `VinylHiFi-v2.0.0-release.apk` 与 `.sha256` 校验文件；
-2. 校验 SHA-256 一致后直接安装至 Android 8.0+（API 26+）真机（已含 v1/v2/v3 标准签名，支持配置仓库 Secrets 使用固定正式 Keystore）。
+1. 从 GitHub Releases 下载已签名的 `XingXian-3.0.0-release.apk` 与 `.sha256` 校验文件；
+2. 核验 SHA-256 一致后直接安装至 Android 8.0+（API 26+）真机（已含 v1/v2/v3 签名，支持配置仓库 Secrets 固定正式 Keystore）；
 3. 本项目基于 [MIT License](LICENSE) 开源。

@@ -1,6 +1,7 @@
 package com.luxiaozhouljt.hifimusic.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -28,12 +28,14 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -70,10 +72,9 @@ fun AlbumDetailScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
-            contentPadding = PaddingValues(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .statusBarsPadding(),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             item(key = "album_top_bar") {
                 Row(
@@ -149,38 +150,55 @@ fun AlbumDetailScreen(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("播放全部", fontWeight = FontWeight.Bold)
                         }
-                        OutlinedButton(
-                            onClick = {
-                                val shuffled = album.tracks.shuffled()
-                                onPlayTracks(shuffled, 0)
-                            },
-                            border = BorderStroke(0.9.dp, VinylColors.GlassBorderBrush),
+                        Surface(
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f)
+                            color = Color.White.copy(alpha = 0.10f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    val shuffled = album.tracks.shuffled()
+                                    onPlayTracks(shuffled, 0)
+                                }
                         ) {
-                            Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = VinylColors.ChampagneGold, modifier = Modifier.size(17.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("随机播放", color = VinylColors.MistText)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = VinylColors.MistText, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("随机播放", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = VinylColors.MistText)
+                            }
                         }
                     }
 
                     if (hasRemoteTracks) {
                         Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedButton(
-                            onClick = { onCacheTracksOffline(album.name, album.tracks) },
-                            enabled = !uiState.preCacheProgress.active,
-                            border = BorderStroke(0.9.dp, VinylColors.LosslessEmerald.copy(alpha = 0.55f)),
+                        Surface(
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            color = VinylColors.LosslessEmerald.copy(alpha = 0.14f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(enabled = !uiState.preCacheProgress.active) {
+                                    onCacheTracksOffline(album.name, album.tracks)
+                                }
                         ) {
-                            Icon(
-                                Icons.Rounded.CloudDownload,
-                                contentDescription = null,
-                                tint = VinylColors.LosslessEmerald,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("离线缓存整张专辑（无网可听）", color = VinylColors.LosslessEmerald)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.CloudDownload,
+                                    contentDescription = null,
+                                    tint = VinylColors.LosslessEmerald,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("离线缓存", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = VinylColors.LosslessEmerald)
+                            }
                         }
                     }
                 }

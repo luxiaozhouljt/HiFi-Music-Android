@@ -1,6 +1,5 @@
 package com.luxiaozhouljt.hifimusic.ui.sheets
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,7 +42,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
@@ -111,41 +108,30 @@ fun QueueBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "当前播放队列（${queue.tracks.size}）",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = VinylColors.MistText
-                    )
-                    Text(
-                        text = "长按左侧手柄可拖拽排序，或点击上下箭头微调",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = VinylColors.MutedSlateText
-                    )
-                }
-                OutlinedButton(
-                    onClick = onCycleMode,
-                    border = BorderStroke(0.8.dp, VinylColors.AmberGold.copy(alpha = 0.5f)),
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                ) {
+                Text(
+                    text = "播放队列 · ${queue.tracks.size}",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = VinylColors.MistText,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onCycleMode) {
                     val modeName = when (queue.mode) {
                         PlaybackMode.SEQUENTIAL -> "顺序播放"
                         PlaybackMode.REPEAT_ALL -> "列表循环"
                         PlaybackMode.REPEAT_ONE -> "单曲循环"
-                        PlaybackMode.SHUFFLE -> "无重复随机"
+                        PlaybackMode.SHUFFLE -> "随机播放"
                     }
-                    Text(modeName, color = VinylColors.ChampagneGold, style = MaterialTheme.typography.labelMedium)
+                    Text(modeName, color = VinylColors.AmberGold)
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 420.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 itemsIndexed(
                     items = queue.tracks,
@@ -160,7 +146,7 @@ fun QueueBottomSheet(
                             .background(
                                 when {
                                     isDraggingThis -> VinylColors.AmberContainer
-                                    isCurrent -> VinylColors.AmberGold.copy(alpha = 0.12f)
+                                    isCurrent -> VinylColors.AmberGold.copy(alpha = 0.11f)
                                     else -> Color.Transparent
                                 }
                             )
@@ -170,7 +156,7 @@ fun QueueBottomSheet(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(32.dp)
                                 .pointerInput(index, queue.tracks.size) {
                                     detectDragGesturesAfterLongPress(
                                         onDragStart = {
@@ -188,13 +174,12 @@ fun QueueBottomSheet(
                                         onDrag = { change, dragAmount ->
                                             change.consume()
                                             dragAccumulatedY += dragAmount.y
-                                            val thresholdPx = 110f
-                                            if (dragAccumulatedY > thresholdPx && draggedIndex in 0 until queue.tracks.lastIndex) {
+                                            if (dragAccumulatedY > 110f && draggedIndex in 0 until queue.tracks.lastIndex) {
                                                 val target = draggedIndex + 1
                                                 onMoveTrack(draggedIndex, target)
                                                 draggedIndex = target
                                                 dragAccumulatedY = 0f
-                                            } else if (dragAccumulatedY < -thresholdPx && draggedIndex > 0) {
+                                            } else if (dragAccumulatedY < -110f && draggedIndex > 0) {
                                                 val target = draggedIndex - 1
                                                 onMoveTrack(draggedIndex, target)
                                                 draggedIndex = target
@@ -205,12 +190,7 @@ fun QueueBottomSheet(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DragHandle,
-                                contentDescription = "长按拖拽排序",
-                                tint = VinylColors.DimText,
-                                modifier = Modifier.size(19.dp)
-                            )
+                            Icon(Icons.Rounded.DragHandle, contentDescription = null, tint = VinylColors.DimText, modifier = Modifier.size(18.dp))
                         }
 
                         Column(modifier = Modifier.weight(1f)) {
@@ -226,7 +206,7 @@ fun QueueBottomSheet(
                             )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 QualityBadgePill(quality = track.qualityInfo)
                                 Text(
@@ -240,41 +220,17 @@ fun QueueBottomSheet(
                         }
 
                         if (index > 0) {
-                            IconButton(
-                                onClick = { onMoveTrack(index, index - 1) },
-                                modifier = Modifier.size(30.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.ArrowUpward,
-                                    contentDescription = "上移",
-                                    tint = VinylColors.DimText,
-                                    modifier = Modifier.size(16.dp)
-                                )
+                            IconButton(onClick = { onMoveTrack(index, index - 1) }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Rounded.ArrowUpward, contentDescription = "上移", tint = VinylColors.DimText, modifier = Modifier.size(15.dp))
                             }
                         }
                         if (index < queue.tracks.lastIndex) {
-                            IconButton(
-                                onClick = { onMoveTrack(index, index + 1) },
-                                modifier = Modifier.size(30.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.ArrowDownward,
-                                    contentDescription = "下移",
-                                    tint = VinylColors.DimText,
-                                    modifier = Modifier.size(16.dp)
-                                )
+                            IconButton(onClick = { onMoveTrack(index, index + 1) }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Rounded.ArrowDownward, contentDescription = "下移", tint = VinylColors.DimText, modifier = Modifier.size(15.dp))
                             }
                         }
-                        IconButton(
-                            onClick = { onRemoveAt(index) },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = "移出队列",
-                                tint = VinylColors.MutedSlateText,
-                                modifier = Modifier.size(18.dp)
-                            )
+                        IconButton(onClick = { onRemoveAt(index) }, modifier = Modifier.size(30.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = "移除", tint = VinylColors.MutedSlateText, modifier = Modifier.size(17.dp))
                         }
                     }
                 }
@@ -309,56 +265,36 @@ fun AudioToolsBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp)
+                .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Text(
-                text = "声学引擎与实用工具",
-                style = MaterialTheme.typography.titleLarge,
-                color = VinylColors.MistText
-            )
+            Text("音效与定时", style = MaterialTheme.typography.titleLarge, color = VinylColors.MistText)
 
-            // 1. Hardware Equalizer
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = VinylColors.ElevatedCard,
-                border = BorderStroke(0.75.dp, VinylColors.HairlineBorder)
-            ) {
+            // Equalizer
+            Surface(shape = RoundedCornerShape(16.dp), color = VinylColors.ElevatedCard) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "硬件多频段均衡器 (AudioFX)",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = VinylColors.MistText
-                            )
-                            Text(
-                                text = eq.unavailableReason ?: "直接绑定 ExoPlayer 音频会话实时生效",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = VinylColors.MutedSlateText
-                            )
+                            Text("均衡器", style = MaterialTheme.typography.titleMedium, color = VinylColors.MistText)
+                            eq.unavailableReason?.let {
+                                Text(it, style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText)
+                            }
                         }
                         Switch(
                             checked = eq.enabled,
                             onCheckedChange = onSetEqEnabled,
                             enabled = eq.isSupported,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = VinylColors.ObsidianBg,
-                                checkedTrackColor = VinylColors.AmberGold
-                            )
+                            colors = SwitchDefaults.colors(checkedThumbColor = VinylColors.ObsidianBg, checkedTrackColor = VinylColors.AmberGold)
                         )
                     }
 
                     if (eq.isSupported) {
                         Spacer(modifier = Modifier.height(10.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             eq.presets.forEachIndexed { idx, presetName ->
                                 val selected = idx == eq.selectedPresetIndex
                                 FilterChip(
@@ -370,24 +306,19 @@ fun AudioToolsBottomSheet(
                                         selectedLabelColor = VinylColors.ChampagneGold,
                                         containerColor = VinylColors.SlateCard,
                                         labelColor = VinylColors.MutedSlateText
-                                    )
+                                    ),
+                                    border = null
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         eq.bands.forEach { band ->
-                            val dbValue = band.levelMb / 100f
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = band.label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = VinylColors.MutedSlateText,
-                                    modifier = Modifier.width(50.dp)
-                                )
+                                Text(band.label, style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText, modifier = Modifier.width(48.dp))
                                 Slider(
                                     value = band.levelMb.toFloat(),
                                     onValueChange = { onSetEqBandLevel(band.bandIndex, it.toInt()) },
@@ -401,10 +332,10 @@ fun AudioToolsBottomSheet(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    text = String.format(Locale.US, "%+.1fdB", dbValue),
+                                    text = String.format(Locale.US, "%+.1f", band.levelMb / 100f),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (eq.enabled) VinylColors.ChampagneGold else VinylColors.DimText,
-                                    modifier = Modifier.width(50.dp)
+                                    modifier = Modifier.width(40.dp)
                                 )
                             }
                         }
@@ -412,90 +343,77 @@ fun AudioToolsBottomSheet(
                 }
             }
 
-            // 2. Sleep Timer
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = VinylColors.ElevatedCard,
-                border = BorderStroke(0.75.dp, VinylColors.HairlineBorder)
-            ) {
+            // Sleep Timer
+            Surface(shape = RoundedCornerShape(16.dp), color = VinylColors.ElevatedCard) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     val statusText = when (uiState.sleepTimer.mode) {
-                        SleepTimerMode.OFF -> "未开启"
-                        SleepTimerMode.STOP_AFTER_TRACK -> "播完本首曲目后自动停止"
+                        SleepTimerMode.OFF -> "关闭"
+                        SleepTimerMode.STOP_AFTER_TRACK -> "本首播完后停止"
                         SleepTimerMode.COUNTDOWN -> {
                             val m = uiState.sleepTimer.remainingSeconds / 60
                             val s = uiState.sleepTimer.remainingSeconds % 60
-                            String.format(Locale.US, "剩余 %02d:%02d 后停止", m, s)
+                            String.format(Locale.US, "%02d:%02d", m, s)
                         }
                     }
-                    Text("睡眠定时关闭", style = MaterialTheme.typography.titleMedium, color = VinylColors.MistText)
-                    Text(statusText, style = MaterialTheme.typography.labelMedium, color = VinylColors.AmberGold)
-                    Spacer(modifier = Modifier.height(10.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("睡眠定时", style = MaterialTheme.typography.titleMedium, color = VinylColors.MistText)
+                        Text(statusText, style = MaterialTheme.typography.labelMedium, color = VinylColors.AmberGold)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(
                             selected = uiState.sleepTimer.mode == SleepTimerMode.OFF,
                             onClick = { onSetSleepTimer(SleepTimerMode.OFF, 0) },
-                            label = { Text("关闭") }
+                            label = { Text("关闭") },
+                            border = null
                         )
                         listOf(15, 30, 45, 60).forEach { min ->
                             FilterChip(
                                 selected = uiState.sleepTimer.mode == SleepTimerMode.COUNTDOWN &&
                                     (uiState.sleepTimer.remainingSeconds + 59) / 60 == min,
                                 onClick = { onSetSleepTimer(SleepTimerMode.COUNTDOWN, min) },
-                                label = { Text("${min} 分钟") }
+                                label = { Text("${min}分") },
+                                border = null
                             )
                         }
                         FilterChip(
                             selected = uiState.sleepTimer.mode == SleepTimerMode.STOP_AFTER_TRACK,
                             onClick = { onSetSleepTimer(SleepTimerMode.STOP_AFTER_TRACK, 0) },
-                            label = { Text("播完本首停止") }
+                            label = { Text("播完本首") },
+                            border = null
                         )
                     }
                 }
             }
 
-            // 3. Playback Speed
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = VinylColors.ElevatedCard,
-                border = BorderStroke(0.75.dp, VinylColors.HairlineBorder)
-            ) {
+            // Speed
+            Surface(shape = RoundedCornerShape(16.dp), color = VinylColors.ElevatedCard) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(
-                        text = "倍速播放（${String.format(Locale.US, "%.2gx", uiState.playbackSpeed)}）",
+                        text = "倍速 · ${String.format(Locale.US, "%.2gx", uiState.playbackSpeed)}",
                         style = MaterialTheme.typography.titleMedium,
                         color = VinylColors.MistText
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         speeds.forEach { spd ->
-                            val selected = kotlin.math.abs(uiState.playbackSpeed - spd) < 0.01f
                             FilterChip(
-                                selected = selected,
+                                selected = kotlin.math.abs(uiState.playbackSpeed - spd) < 0.01f,
                                 onClick = { onSetSpeed(spd) },
                                 label = { Text("${spd}x") },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = VinylColors.AmberContainer,
                                     selectedLabelColor = VinylColors.ChampagneGold
-                                )
+                                ),
+                                border = null
                             )
                         }
                     }
                 }
             }
 
-            // 4. Real Disk Cache Stats & Clean
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = VinylColors.ElevatedCard,
-                border = BorderStroke(0.75.dp, VinylColors.HairlineBorder)
-            ) {
+            // Cache
+            Surface(shape = RoundedCornerShape(16.dp), color = VinylColors.ElevatedCard) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -503,32 +421,17 @@ fun AudioToolsBottomSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("离线缓存管理", style = MaterialTheme.typography.titleMedium, color = VinylColors.MistText)
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Text("缓存空间", style = MaterialTheme.typography.titleMedium, color = VinylColors.MistText)
                         Text(
-                            text = "音频缓存 ${formatMb(uiState.cacheStats.audioCacheBytes)} · 封面 ${formatMb(uiState.cacheStats.imageCacheBytes)}",
+                            text = "音频 ${formatMb(uiState.cacheStats.audioCacheBytes)} · 封面 ${formatMb(uiState.cacheStats.imageCacheBytes)}",
                             style = MaterialTheme.typography.labelMedium,
                             color = VinylColors.MutedSlateText
                         )
                     }
-                    OutlinedButton(
-                        onClick = onClearCaches,
-                        enabled = !uiState.isClearingCache,
-                        border = BorderStroke(0.8.dp, VinylColors.AmberGold.copy(alpha = 0.55f)),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.DeleteSweep,
-                            contentDescription = null,
-                            tint = VinylColors.AmberGold,
-                            modifier = Modifier.size(16.dp)
-                        )
+                    TextButton(onClick = onClearCaches, enabled = !uiState.isClearingCache) {
+                        Icon(Icons.Rounded.DeleteSweep, contentDescription = null, tint = VinylColors.AmberGold, modifier = Modifier.size(17.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (uiState.isClearingCache) "清理中…" else "清理缓存",
-                            color = VinylColors.ChampagneGold,
-                            style = MaterialTheme.typography.labelMedium
-                        )
+                        Text(if (uiState.isClearingCache) "清理中" else "清理", color = VinylColors.AmberGold)
                     }
                 }
             }
@@ -548,28 +451,26 @@ fun ImportPlaylistDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = VinylColors.ElevatedCard,
-        title = { Text("导入外部歌单或流媒体", color = VinylColors.MistText) },
+        title = { Text("导入歌单", color = VinylColors.MistText) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
+                TextButton(
                     onClick = {
                         onDismiss()
                         onPickFile()
                     },
-                    border = BorderStroke(0.9.dp, VinylColors.AmberGold.copy(alpha = 0.6f)),
-                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Rounded.FileOpen, contentDescription = null, tint = VinylColors.AmberGold)
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("从手机文件选择 .m3u / .m3u8 / .json", color = VinylColors.ChampagneGold)
+                    Text("选择本地 M3U / JSON 文件", color = VinylColors.AmberGold)
                 }
-                HorizontalDivider(color = VinylColors.HairlineBorder)
+                HorizontalDivider(color = VinylColors.SubtleDivider)
                 OutlinedTextField(
                     value = playlistName,
                     onValueChange = { playlistName = it },
                     singleLine = true,
-                    placeholder = { Text("歌单名称（选填）", color = VinylColors.DimText) },
+                    placeholder = { Text("歌单名称", color = VinylColors.DimText) },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = VinylColors.AmberGold,
                         unfocusedBorderColor = VinylColors.HairlineBorder,
@@ -582,14 +483,8 @@ fun ImportPlaylistDialog(
                     value = rawText,
                     onValueChange = { rawText = it },
                     minLines = 4,
-                    maxLines = 7,
-                    placeholder = {
-                        Text(
-                            "粘贴 M3U8 内容、JSON 歌单或每行一个音频直链 (https://...)",
-                            color = VinylColors.DimText,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    },
+                    maxLines = 6,
+                    placeholder = { Text("粘贴 M3U / JSON 或音频链接", color = VinylColors.DimText) },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = VinylColors.AmberGold,
                         unfocusedBorderColor = VinylColors.HairlineBorder,
@@ -607,18 +502,13 @@ fun ImportPlaylistDialog(
                     onDismiss()
                 },
                 enabled = rawText.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = VinylColors.AmberGold,
-                    contentColor = VinylColors.ObsidianBg
-                )
+                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = VinylColors.ObsidianBg)
             ) {
-                Text("立即导入", fontWeight = FontWeight.SemiBold)
+                Text("导入", fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消", color = VinylColors.MutedSlateText)
-            }
+            TextButton(onClick = onDismiss) { Text("取消", color = VinylColors.MutedSlateText) }
         }
     )
 }
@@ -636,32 +526,24 @@ fun AddToPlaylistDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = VinylColors.ElevatedCard,
-        title = {
-            Text(
-                text = "加入歌单",
-                color = VinylColors.MistText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        },
+        title = { Text("加入歌单", color = VinylColors.MistText) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = VinylColors.AmberGold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = newName,
                         onValueChange = { newName = it },
                         singleLine = true,
-                        placeholder = { Text("新建歌单并加入", color = VinylColors.DimText) },
+                        placeholder = { Text("新建歌单", color = VinylColors.DimText) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = VinylColors.AmberGold,
+                            unfocusedBorderColor = VinylColors.HairlineBorder,
+                            focusedTextColor = VinylColors.MistText,
+                            unfocusedTextColor = VinylColors.MistText
+                        ),
                         modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     IconButton(
                         enabled = newName.isNotBlank(),
                         onClick = {
@@ -673,11 +555,11 @@ fun AddToPlaylistDialog(
                     }
                 }
                 if (playlists.isNotEmpty()) {
-                    HorizontalDivider(color = VinylColors.HairlineBorder)
+                    HorizontalDivider(color = VinylColors.SubtleDivider)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 220.dp)
+                            .heightIn(max = 200.dp)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -707,9 +589,7 @@ fun AddToPlaylistDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("关闭", color = VinylColors.MutedSlateText)
-            }
+            TextButton(onClick = onDismiss) { Text("关闭", color = VinylColors.MutedSlateText) }
         }
     )
 }
@@ -727,7 +607,7 @@ fun LocalScanFilterDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = VinylColors.ElevatedCard,
-        title = { Text("本地扫库过滤规则", color = VinylColors.MistText) },
+        title = { Text("扫描过滤", color = VinylColors.MistText) },
         text = {
             Column(
                 modifier = Modifier
@@ -735,9 +615,9 @@ fun LocalScanFilterDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("过滤短音频 / 提示音", style = MaterialTheme.typography.titleMedium, color = VinylColors.MistText)
+                Text("忽略短音频", style = MaterialTheme.typography.titleMedium, color = VinylColors.MistText)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0L to "不过滤", 15_000L to "< 15 秒", 30_000L to "< 30 秒", 60_000L to "< 60 秒").forEach { (ms, label) ->
+                    listOf(0L to "关闭", 15_000L to "< 15秒", 30_000L to "< 30秒", 60_000L to "< 60秒").forEach { (ms, label) ->
                         FilterChip(
                             selected = minDurationMs == ms,
                             onClick = { onSelectMinDuration(ms) },
@@ -745,35 +625,28 @@ fun LocalScanFilterDialog(
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = VinylColors.AmberContainer,
                                 selectedLabelColor = VinylColors.ChampagneGold
-                            )
+                            ),
+                            border = null
                         )
                     }
                 }
-                HorizontalDivider(color = VinylColors.HairlineBorder)
-                Text("屏蔽指定文件夹", style = MaterialTheme.typography.titleMedium, color = VinylColors.MistText)
-                if (discoveredFolders.isEmpty()) {
-                    Text("扫描本地音频后可在此勾选需要屏蔽的目录。", style = MaterialTheme.typography.bodyMedium, color = VinylColors.MutedSlateText)
-                } else {
+                if (discoveredFolders.isNotEmpty()) {
+                    HorizontalDivider(color = VinylColors.SubtleDivider)
+                    Text("屏蔽目录", style = MaterialTheme.typography.titleMedium, color = VinylColors.MistText)
                     discoveredFolders.forEach { folder ->
-                        val isExcluded = folder in excludedFolders
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onToggleFolder(folder) }
-                                .padding(vertical = 4.dp),
+                                .padding(vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Checkbox(
-                                checked = isExcluded,
+                                checked = folder in excludedFolders,
                                 onCheckedChange = { onToggleFolder(folder) },
                                 colors = CheckboxDefaults.colors(checkedColor = VinylColors.AmberGold)
                             )
-                            Text(
-                                text = folder,
-                                color = VinylColors.MistText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Text(folder, color = VinylColors.MistText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -782,10 +655,7 @@ fun LocalScanFilterDialog(
         confirmButton = {
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = VinylColors.AmberGold,
-                    contentColor = VinylColors.ObsidianBg
-                )
+                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = VinylColors.ObsidianBg)
             ) {
                 Text("完成", fontWeight = FontWeight.SemiBold)
             }

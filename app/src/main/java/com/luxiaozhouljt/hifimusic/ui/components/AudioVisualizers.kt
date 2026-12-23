@@ -148,8 +148,8 @@ private fun SingleVuGauge(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF14110D),
-        border = BorderStroke(0.9.dp, VinylColors.AmberGold.copy(alpha = 0.36f))
+        color = Color(0xFF13110E),
+        border = BorderStroke(0.5.dp, VinylColors.AmberGold.copy(alpha = 0.22f))
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),

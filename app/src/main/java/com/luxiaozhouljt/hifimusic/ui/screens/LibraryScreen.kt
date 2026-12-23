@@ -1,6 +1,6 @@
 package com.luxiaozhouljt.hifimusic.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -22,7 +23,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,21 +60,22 @@ import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
 import com.luxiaozhouljt.hifimusic.viewmodel.MusicUiState
 
 private enum class SourceFilter(val label: String) {
-    ALL("全部来源"),
-    LOCAL("本机音乐"),
-    REMOTE("电脑曲库")
+    ALL("全部"),
+    LOCAL("本地"),
+    REMOTE("远程")
 }
 
 private enum class LibraryViewTab(val label: String) {
-    ALBUMS("专辑墙"),
-    ARTISTS("歌手墙"),
-    SONGS("全部歌曲"),
+    SONGS("歌曲"),
+    ALBUMS("专辑"),
+    ARTISTS("歌手"),
     FOLDERS("目录")
 }
 
 @Composable
 fun LibraryScreen(
     uiState: MusicUiState,
+    onBack: () -> Unit,
     onPlayTracks: (List<Track>, Int) -> Unit,
     onEnqueueNext: (Track) -> Unit,
     onToggleFavorite: (Track) -> Unit,
@@ -86,7 +88,7 @@ fun LibraryScreen(
     onGoRemoteServers: () -> Unit
 ) {
     var sourceFilter by rememberSaveable { mutableStateOf(SourceFilter.ALL) }
-    var viewTab by rememberSaveable { mutableStateOf(LibraryViewTab.ALBUMS) }
+    var viewTab by rememberSaveable { mutableStateOf(LibraryViewTab.SONGS) }
     var drillTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var drillKind by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -101,54 +103,54 @@ fun LibraryScreen(
     val scopedAlbums = remember(scopedTracks) { TrackLibraryEngine.groupAlbums(scopedTracks) }
     val scopedArtists = remember(scopedTracks) { TrackLibraryEngine.groupArtists(scopedTracks) }
 
+    BackHandler(enabled = drillTitle != null) {
+        drillTitle = null
+        drillKind = null
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(VinylColors.ObsidianBg)
+            .statusBarsPadding()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (drillTitle != null) {
-                IconButton(
-                    onClick = {
+            IconButton(
+                onClick = {
+                    if (drillTitle != null) {
                         drillTitle = null
                         drillKind = null
-                    },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = VinylColors.MistText)
+                    } else {
+                        onBack()
+                    }
                 }
-                Spacer(modifier = Modifier.width(6.dp))
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = VinylColors.MistText)
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = drillTitle ?: "音乐曲库",
-                    style = MaterialTheme.typography.headlineMedium,
+                    text = drillTitle ?: "全部曲库",
+                    style = MaterialTheme.typography.titleLarge,
                     color = VinylColors.MistText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "共 ${uiState.allTracks.size} 首 · 本地 ${uiState.localTracks.size} · 电脑 ${uiState.remoteTracks.size}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = VinylColors.MutedSlateText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    text = "${scopedTracks.size} 首",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = VinylColors.MutedSlateText
                 )
             }
             IconButton(onClick = onOpenScanFilters) {
-                Icon(Icons.Rounded.FilterList, contentDescription = "本地过滤", tint = VinylColors.MutedSlateText)
+                Icon(Icons.Rounded.FilterList, contentDescription = "过滤", tint = VinylColors.MutedSlateText)
             }
-            IconButton(
-                onClick = {
-                    if (uiState.hasLocalPermission) onScanLocal() else onRequestLocalPermission()
-                }
-            ) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "扫描本地", tint = VinylColors.AmberGold)
+            IconButton(onClick = { if (uiState.hasLocalPermission) onScanLocal() else onRequestLocalPermission() }) {
+                Icon(Icons.Rounded.Refresh, contentDescription = "扫描", tint = VinylColors.AmberGold)
             }
         }
 
@@ -156,19 +158,21 @@ fun LibraryScreen(
             LinearProgressIndicator(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.dp),
+                    .height(1.5.dp),
                 color = VinylColors.AmberGold,
-                trackColor = VinylColors.SlateCard
+                trackColor = Color.Transparent
             )
         }
 
         if (drillTitle == null) {
-            // Source Filter Pills
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(SourceFilter.entries, key = { "src_${it.name}" }) { sf ->
+                SourceFilter.entries.forEach { sf ->
                     val active = sf == sourceFilter
                     FilterChip(
                         selected = active,
@@ -180,46 +184,33 @@ fun LibraryScreen(
                             containerColor = VinylColors.SlateCard,
                             labelColor = VinylColors.MutedSlateText
                         ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = active,
-                            borderColor = VinylColors.HairlineBorder,
-                            selectedBorderColor = VinylColors.AmberGold.copy(alpha = 0.55f)
-                        )
+                        border = null
                     )
                 }
             }
 
-            // View Mode Tabs
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 items(LibraryViewTab.entries, key = { "vt_${it.name}" }) { vt ->
                     val active = vt == viewTab
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (active) VinylColors.ElevatedCard else VinylColors.ObsidianBg,
-                        border = BorderStroke(
-                            0.8.dp,
-                            if (active) VinylColors.AmberGold.copy(alpha = 0.48f) else VinylColors.HairlineBorder
+                    Text(
+                        text = vt.label,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
                         ),
+                        color = if (active) VinylColors.MistText else VinylColors.DimText,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable { viewTab = vt }
-                    ) {
-                        Text(
-                            text = vt.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (active) VinylColors.ChampagneGold else VinylColors.MutedSlateText,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                        )
-                    }
+                            .padding(vertical = 4.dp)
+                    )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         when {
             drillTitle != null -> {
@@ -243,32 +234,39 @@ fun LibraryScreen(
             }
 
             sourceFilter == SourceFilter.LOCAL && !uiState.hasLocalPermission -> {
-                LibraryEmptyPrompt(
-                    icon = Icons.Rounded.Folder,
-                    title = "授予本地音频权限",
-                    subtitle = "仅用于读取本机无损/MP3 音频与内嵌封面标签，不收集任何个人数据。",
+                SimpleEmptyAction(
+                    message = "需要访问本机音频权限",
                     actionLabel = "授权并扫描",
                     onAction = onRequestLocalPermission
                 )
             }
 
             sourceFilter == SourceFilter.REMOTE && uiState.remoteTracks.isEmpty() -> {
-                LibraryEmptyPrompt(
-                    icon = Icons.Rounded.Dns,
-                    title = "尚未同步电脑曲库",
-                    subtitle = "前往「远程」页添加 Navidrome 或 WebDAV 服务器，同步后即可在此浏览整套专辑封面墙。",
-                    actionLabel = "前往配置电脑服务器",
+                SimpleEmptyAction(
+                    message = "暂无远程曲目",
+                    actionLabel = "配置远程曲库",
                     onAction = onGoRemoteServers
                 )
             }
 
             scopedTracks.isEmpty() -> {
-                LibraryEmptyPrompt(
-                    icon = Icons.Rounded.Folder,
-                    title = "当前分类暂无曲目",
-                    subtitle = "可以点击右上角扫描手机本地音乐，或前往「远程」页连接电脑 Navidrome / WebDAV。",
-                    actionLabel = if (uiState.hasLocalPermission) "重新扫描本地" else "授予本地权限",
+                SimpleEmptyAction(
+                    message = "暂无曲目",
+                    actionLabel = if (uiState.hasLocalPermission) "扫描本地" else "授权扫描",
                     onAction = { if (uiState.hasLocalPermission) onScanLocal() else onRequestLocalPermission() }
+                )
+            }
+
+            viewTab == LibraryViewTab.SONGS -> {
+                LibraryTrackList(
+                    tracks = scopedTracks,
+                    keyPrefix = "lib_songs_${sourceFilter.name}",
+                    uiState = uiState,
+                    onPlayTracks = onPlayTracks,
+                    onEnqueueNext = onEnqueueNext,
+                    onToggleFavorite = onToggleFavorite,
+                    onAddToPlaylist = onAddToPlaylist,
+                    onCacheTracksOffline = onCacheTracksOffline
                 )
             }
 
@@ -276,13 +274,13 @@ fun LibraryScreen(
                 val pairs = scopedAlbums.chunked(2)
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     items(items = pairs, key = { p -> "lib_alb_${p.first().key}" }) { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
                             VinylAlbumSleeveCard(
                                 album = pair[0],
@@ -325,25 +323,10 @@ fun LibraryScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-                            repeat(3 - row.size) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
+                            repeat(3 - row.size) { Spacer(modifier = Modifier.weight(1f)) }
                         }
                     }
                 }
-            }
-
-            viewTab == LibraryViewTab.SONGS -> {
-                LibraryTrackList(
-                    tracks = scopedTracks,
-                    keyPrefix = "lib_songs_${sourceFilter.name}",
-                    uiState = uiState,
-                    onPlayTracks = onPlayTracks,
-                    onEnqueueNext = onEnqueueNext,
-                    onToggleFavorite = onToggleFavorite,
-                    onAddToPlaylist = onAddToPlaylist,
-                    onCacheTracksOffline = onCacheTracksOffline
-                )
             }
 
             viewTab == LibraryViewTab.FOLDERS -> {
@@ -356,14 +339,10 @@ fun LibraryScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    itemsIndexed(
-                        items = folders,
-                        key = { idx, entry -> "fld_${idx}_${entry.key}" }
-                    ) { _, entry ->
+                    itemsIndexed(items = folders, key = { idx, e -> "fld_${idx}_${e.key}" }) { _, entry ->
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = VinylColors.GlassCard,
-                            border = BorderStroke(0.75.dp, VinylColors.GlassBorderBrush),
+                            color = VinylColors.SlateCard,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
@@ -376,29 +355,11 @@ fun LibraryScreen(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(VinylColors.ElevatedCard),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Rounded.Folder, contentDescription = null, tint = VinylColors.AmberGold)
-                                }
+                                Icon(Icons.Rounded.Folder, contentDescription = null, tint = VinylColors.AmberGold)
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = entry.key,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = VinylColors.MistText,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${entry.value.size} 首曲目",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = VinylColors.MutedSlateText
-                                    )
+                                    Text(entry.key, style = MaterialTheme.typography.titleMedium, color = VinylColors.MistText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${entry.value.size} 首", style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText)
                                 }
                             }
                         }
@@ -422,26 +383,20 @@ private fun LibraryTrackList(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         if (tracks.isNotEmpty()) {
-            item(key = "${keyPrefix}_hdr") {
+            item(key = "${keyPrefix}_play") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "${tracks.size} 首音轨",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = VinylColors.MutedSlateText,
-                        modifier = Modifier.weight(1f)
-                    )
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = VinylColors.AmberContainer,
+                        color = VinylColors.SlateCard,
                         modifier = Modifier
                             .clip(RoundedCornerShape(18.dp))
                             .clickable { onPlayTracks(tracks, 0) }
@@ -450,9 +405,9 @@ private fun LibraryTrackList(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = VinylColors.ChampagneGold, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = VinylColors.AmberGold, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("播放全部", style = MaterialTheme.typography.labelMedium, color = VinylColors.ChampagneGold)
+                            Text("播放全部", style = MaterialTheme.typography.labelMedium, color = VinylColors.MistText)
                         }
                     }
                 }
@@ -479,44 +434,21 @@ private fun LibraryTrackList(
 }
 
 @Composable
-private fun LibraryEmptyPrompt(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String,
-    subtitle: String,
+private fun SimpleEmptyAction(
+    message: String,
     actionLabel: String,
     onAction: () -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = VinylColors.GlassCard,
-            border = BorderStroke(0.85.dp, VinylColors.GlassBorderBrush)
-        ) {
-            Column(
-                modifier = Modifier.padding(22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = VinylColors.MutedSlateText)
+            Spacer(modifier = Modifier.height(14.dp))
+            Button(
+                onClick = onAction,
+                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = VinylColors.ObsidianBg),
+                shape = RoundedCornerShape(20.dp)
             ) {
-                Icon(imageVector = icon, contentDescription = null, tint = VinylColors.AmberGold, modifier = Modifier.size(42.dp))
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(title, style = MaterialTheme.typography.titleLarge, color = VinylColors.MistText)
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = VinylColors.MutedSlateText)
-                Spacer(modifier = Modifier.height(16.dp))
-                Button(
-                    onClick = onAction,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = VinylColors.AmberGold,
-                        contentColor = VinylColors.ObsidianBg
-                    ),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(actionLabel, fontWeight = FontWeight.Bold)
-                }
+                Text(actionLabel, fontWeight = FontWeight.SemiBold)
             }
         }
     }

@@ -44,7 +44,7 @@ data class SubsonicAlbumHeader(
 object SubsonicProtocol {
 
     private const val API_VERSION = "1.16.1"
-    private const val CLIENT_NAME = "VinylHiFi"
+    private const val CLIENT_NAME = "XingXian"
     private val secureRandom = SecureRandom()
 
     private val json = Json {

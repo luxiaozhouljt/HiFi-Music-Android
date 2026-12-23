@@ -48,7 +48,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          KEYSTORE_PATH="$RUNNER_TEMP/vinyl-release.keystore"
+          KEYSTORE_PATH="$RUNNER_TEMP/xingxian-release.keystore"
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "Using repository secret release keystore."
             echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
@@ -60,17 +60,17 @@ jobs:
             echo "No release keystore secrets configured; generating CI self-signed release keystore so APK installs directly on Android devices."
             keytool -genkeypair -v \
               -keystore "$KEYSTORE_PATH" \
-              -storepass "vinylhifi-release-2026" \
-              -keypass "vinylhifi-release-2026" \
-              -alias "vinylhifi" \
+              -storepass "xingxian-release-2026" \
+              -keypass "xingxian-release-2026" \
+              -alias "xingxian" \
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -dname "CN=VinylHiFi, OU=Android, O=HiFi-Music-Android, L=Local, ST=Local, C=US"
+              -dname "CN=XingXian, OU=Android, O=HiFi-Music-Android, L=Local, ST=Local, C=US"
             echo "SIGNING_STORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-            echo "SIGNING_STORE_PASSWORD=vinylhifi-release-2026" >> "$GITHUB_ENV"
-            echo "SIGNING_KEY_ALIAS=vinylhifi" >> "$GITHUB_ENV"
-            echo "SIGNING_KEY_PASSWORD=vinylhifi-release-2026" >> "$GITHUB_ENV"
+            echo "SIGNING_STORE_PASSWORD=xingxian-release-2026" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_ALIAS=xingxian" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_PASSWORD=xingxian-release-2026" >> "$GITHUB_ENV"
           fi
 
       - name: Build Signed Release APK
@@ -81,10 +81,10 @@ jobs:
           mkdir -p dist
           VERSION_TAG="${GITHUB_REF_NAME#v}"
           if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
-            VERSION_TAG="2.0.0-${GITHUB_SHA::7}"
+            VERSION_TAG="3.0.0-${GITHUB_SHA::7}"
           fi
           SRC_APK="app/build/outputs/apk/release/app-release.apk"
-          OUT_APK="dist/VinylHiFi-${VERSION_TAG}-release.apk"
+          OUT_APK="dist/XingXian-${VERSION_TAG}-release.apk"
           cp "$SRC_APK" "$OUT_APK"
 
           APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)"
@@ -100,7 +100,7 @@ jobs:
       - name: Upload Signed Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VinylHiFi-Release-APK
+          name: XingXian-Release-APK
           path: |
             dist/*.apk
             dist/*.sha256
@@ -127,6 +127,6 @@ jobs:
             gh release upload "$TAG" dist/*.apk dist/*.sha256 --clobber
           else
             gh release create "$TAG" dist/*.apk dist/*.sha256 \
-              --title "VinylHiFi $TAG" \
-              --notes "Automated signed Release APK built by GitHub Actions after passing :core-music JVM unit tests and Android Lint."
+              --title "星弦 $TAG" \
+              --notes "星弦 (XingXian) signed Release APK built by GitHub Actions after passing :core-music JVM unit tests and Android Lint."
           fi

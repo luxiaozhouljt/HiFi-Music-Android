@@ -80,7 +80,7 @@ object AudioCacheHolder {
         networkTransferListener: TransferListener? = null
     ): CacheDataSource.Factory {
         val okHttpFactory = OkHttpDataSource.Factory(sharedOkHttpClient)
-            .setUserAgent("VinylHiFi/2.0 (Android; Media3)")
+            .setUserAgent("XingXian/3.0 (Android; Media3)")
             .apply {
                 if (networkTransferListener != null) setTransferListener(networkTransferListener)
             }

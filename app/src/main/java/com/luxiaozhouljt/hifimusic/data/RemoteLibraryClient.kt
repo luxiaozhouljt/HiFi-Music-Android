@@ -167,7 +167,7 @@ object RemoteLibraryClient {
                 ok = false,
                 latencyMs = latency,
                 summary = "无法连接",
-                detail = t.localizedMessage ?: "连接超时或网络不可达（如使用 Tailscale 请确认两端均已开启）"
+                detail = t.localizedMessage ?: "连接超时或网络不可达"
             )
         }
     }

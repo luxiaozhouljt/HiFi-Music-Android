@@ -13,30 +13,30 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -51,7 +51,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -60,13 +62,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.luxiaozhouljt.hifimusic.core.model.Track
 import com.luxiaozhouljt.hifimusic.data.LocalMusicScanner
 import com.luxiaozhouljt.hifimusic.ui.components.GlassMiniPlayerBar
+import com.luxiaozhouljt.hifimusic.ui.screens.AboutScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.AlbumDetailScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.HomeScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.LibraryScreen
+import com.luxiaozhouljt.hifimusic.ui.screens.MineScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.NowPlayingScreen
-import com.luxiaozhouljt.hifimusic.ui.screens.PlaylistsScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.RemoteServersScreen
-import com.luxiaozhouljt.hifimusic.ui.screens.SearchScreen
+import com.luxiaozhouljt.hifimusic.ui.screens.SettingsScreen
+import com.luxiaozhouljt.hifimusic.ui.screens.TrackCollectionScreen
 import com.luxiaozhouljt.hifimusic.ui.sheets.AddToPlaylistDialog
 import com.luxiaozhouljt.hifimusic.ui.sheets.AudioToolsBottomSheet
 import com.luxiaozhouljt.hifimusic.ui.sheets.ImportPlaylistDialog
@@ -82,7 +86,7 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
 
-        val obsidianInt = 0xFF07090E.toInt()
+        val obsidianInt = 0xFF08090D.toInt()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(obsidianInt),
             navigationBarStyle = SystemBarStyle.dark(obsidianInt)
@@ -90,29 +94,52 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             VinylHiFiTheme {
-                VinylHiFiApp()
+                XingXianApp()
             }
         }
     }
 }
 
-private enum class MainTab(val label: String, val icon: ImageVector) {
-    HOME("发现", Icons.Rounded.Album),
-    LIBRARY("曲库", Icons.Rounded.LibraryMusic),
-    REMOTE("远程", Icons.Rounded.Dns),
-    PLAYLISTS("歌单", Icons.AutoMirrored.Rounded.QueueMusic),
-    SEARCH("搜索", Icons.Rounded.Search)
+private enum class RootTab(val label: String, val icon: ImageVector) {
+    DISCOVER("发现", Icons.Rounded.Explore),
+    MINE("我的", Icons.Rounded.Person)
+}
+
+private enum class SubPage {
+    NONE,
+    LIBRARY,
+    FAVORITES,
+    RECENTS,
+    OFFLINE_CACHED,
+    PLAYLIST_DETAIL,
+    SETTINGS,
+    REMOTE_SERVERS,
+    ABOUT
 }
 
 @Composable
-private fun VinylHiFiApp(
+private fun XingXianApp(
     viewModel: MusicViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var activeTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
+    var activeTab by rememberSaveable { mutableStateOf(RootTab.DISCOVER) }
+    var subPage by rememberSaveable { mutableStateOf(SubPage.NONE) }
+    var parentSubPage by rememberSaveable { mutableStateOf(SubPage.NONE) }
+    var activePlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
+
+    fun openSubPage(target: SubPage, returnTo: SubPage = SubPage.NONE) {
+        parentSubPage = returnTo
+        subPage = target
+    }
+
+    fun navigateBackSubPage() {
+        subPage = parentSubPage
+        parentSubPage = SubPage.NONE
+    }
+
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showAudioToolsSheet by remember { mutableStateOf(false) }
@@ -122,6 +149,9 @@ private fun VinylHiFiApp(
 
     val selectedAlbum = remember(uiState.albums, selectedAlbumKey) {
         uiState.albums.firstOrNull { it.key == selectedAlbumKey }
+    }
+    val activePlaylist = remember(uiState.playlists, activePlaylistId) {
+        uiState.playlists.firstOrNull { it.id == activePlaylistId }
     }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
@@ -150,10 +180,11 @@ private fun VinylHiFiApp(
         }
     }
 
-    BackHandler(enabled = showNowPlaying || selectedAlbum != null) {
+    BackHandler(enabled = showNowPlaying || selectedAlbum != null || subPage != SubPage.NONE) {
         when {
             showNowPlaying -> showNowPlaying = false
             selectedAlbum != null -> selectedAlbumKey = null
+            subPage != SubPage.NONE -> navigateBackSubPage()
         }
     }
 
@@ -164,24 +195,23 @@ private fun VinylHiFiApp(
     ) {
         Scaffold(
             containerColor = VinylColors.ObsidianBg,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
                 Column(modifier = Modifier.background(VinylColors.ObsidianBg)) {
-                    // Subtle live progress banner during album offline caching
                     AnimatedVisibility(visible = uiState.preCacheProgress.active) {
                         val p = uiState.preCacheProgress
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(12.dp),
                             color = VinylColors.SlateCard,
-                            border = BorderStroke(0.75.dp, VinylColors.LosslessEmerald.copy(alpha = 0.5f)),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                                .padding(horizontal = 14.dp, vertical = 4.dp)
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "正在离线缓存：${p.label}",
+                                        text = "离线缓存 · ${p.label}",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = VinylColors.MistText,
                                         maxLines = 1,
@@ -189,11 +219,7 @@ private fun VinylHiFiApp(
                                         modifier = Modifier.weight(1f)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "${p.completed}/${p.total}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = VinylColors.LosslessEmerald
-                                    )
+                                    Text("${p.completed}/${p.total}", style = MaterialTheme.typography.labelSmall, color = VinylColors.LosslessEmerald)
                                 }
                                 Spacer(modifier = Modifier.height(5.dp))
                                 LinearProgressIndicator(
@@ -202,7 +228,7 @@ private fun VinylHiFiApp(
                                     trackColor = VinylColors.HairlineBorder,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(3.dp)
+                                        .height(2.5.dp)
                                 )
                             }
                         }
@@ -222,30 +248,55 @@ private fun VinylHiFiApp(
                         )
                     }
 
-                    NavigationBar(
-                        containerColor = VinylColors.SlateCard,
-                        contentColor = VinylColors.MistText
+                    // Sleek Minimalist 2-Tab Bottom Bar (发现 / 我的)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF0C0E14))
+                            .navigationBarsPadding()
                     ) {
-                        MainTab.entries.forEach { tab ->
-                            val selected = activeTab == tab
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = {
-                                    activeTab = tab
-                                    selectedAlbumKey = null
-                                },
-                                icon = {
-                                    Icon(imageVector = tab.icon, contentDescription = tab.label)
-                                },
-                                label = { Text(tab.label) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = VinylColors.AmberGold,
-                                    selectedTextColor = VinylColors.AmberGold,
-                                    indicatorColor = VinylColors.AmberContainer,
-                                    unselectedIconColor = VinylColors.MutedSlateText,
-                                    unselectedTextColor = VinylColors.MutedSlateText
-                                )
-                            )
+                        HorizontalDivider(color = VinylColors.SubtleDivider, thickness = 0.5.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            RootTab.entries.forEach { tab ->
+                                val selected = activeTab == tab
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {
+                                            activeTab = tab
+                                            subPage = SubPage.NONE
+                                            parentSubPage = SubPage.NONE
+                                            selectedAlbumKey = null
+                                        }
+                                        .padding(vertical = 6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = tab.icon,
+                                        contentDescription = tab.label,
+                                        tint = if (selected) VinylColors.AmberGold else VinylColors.DimText,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = tab.label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                        ),
+                                        color = if (selected) VinylColors.AmberGold else VinylColors.DimText
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -254,103 +305,193 @@ private fun VinylHiFiApp(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .padding(bottom = innerPadding.calculateBottomPadding())
             ) {
                 when (activeTab) {
-                    MainTab.HOME -> HomeScreen(
-                        uiState = uiState,
-                        onPlayTracks = viewModel::playTracks,
-                        onShuffleRadio = viewModel::startShuffleRadio,
-                        onOpenAlbum = { selectedAlbumKey = it.key },
-                        onOpenNowPlaying = { showNowPlaying = true },
-                        onOpenAudioTools = {
-                            viewModel.refreshCacheStats()
-                            showAudioToolsSheet = true
-                        },
-                        onGoScanLocal = {
-                            activeTab = MainTab.LIBRARY
-                            if (uiState.hasLocalPermission) {
-                                viewModel.scanLocalLibrary(showFeedback = true)
-                            } else {
-                                audioPermissionLauncher.launch(LocalMusicScanner.requiredAudioPermission())
-                            }
-                        },
-                        onGoRemoteServers = { activeTab = MainTab.REMOTE },
-                        onOpenImportPlaylist = { showImportDialog = true }
-                    )
-
-                    MainTab.LIBRARY -> LibraryScreen(
-                        uiState = uiState,
-                        onPlayTracks = viewModel::playTracks,
-                        onEnqueueNext = viewModel::enqueueNext,
-                        onToggleFavorite = viewModel::toggleFavorite,
-                        onAddToPlaylist = { trackToAddToPlaylist = it },
-                        onCacheTracksOffline = viewModel::preCacheTracksOffline,
-                        onOpenAlbum = { selectedAlbumKey = it.key },
-                        onRequestLocalPermission = {
-                            audioPermissionLauncher.launch(LocalMusicScanner.requiredAudioPermission())
-                        },
-                        onScanLocal = { viewModel.scanLocalLibrary(showFeedback = true) },
-                        onOpenScanFilters = { showScanFilterDialog = true },
-                        onGoRemoteServers = { activeTab = MainTab.REMOTE }
-                    )
-
-                    MainTab.REMOTE -> RemoteServersScreen(
-                        uiState = uiState,
-                        onSaveServer = viewModel::saveRemoteServer,
-                        onDeleteServer = viewModel::deleteRemoteServer,
-                        onSyncServer = viewModel::syncRemoteServer,
-                        onTestServer = viewModel::testRemoteServer
-                    )
-
-                    MainTab.PLAYLISTS -> PlaylistsScreen(
-                        uiState = uiState,
-                        resolvePlaylistTracks = viewModel::resolvePlaylistTracks,
-                        onPlayTracks = viewModel::playTracks,
-                        onEnqueueNext = viewModel::enqueueNext,
-                        onToggleFavorite = viewModel::toggleFavorite,
-                        onAddToPlaylist = { trackToAddToPlaylist = it },
-                        onCreatePlaylist = viewModel::createPlaylist,
-                        onRenamePlaylist = viewModel::renamePlaylist,
-                        onDeletePlaylist = viewModel::deletePlaylist,
-                        onRemoveTrackFromPlaylist = viewModel::removeTrackFromPlaylist,
-                        onOpenImportDialog = { showImportDialog = true }
-                    )
-
-                    MainTab.SEARCH -> SearchScreen(
+                    RootTab.DISCOVER -> HomeScreen(
                         uiState = uiState,
                         onQueryChange = viewModel::updateSearchQuery,
                         onPlayTracks = viewModel::playTracks,
                         onEnqueueNext = viewModel::enqueueNext,
                         onToggleFavorite = viewModel::toggleFavorite,
                         onAddToPlaylist = { trackToAddToPlaylist = it },
-                        onCacheTracksOffline = viewModel::preCacheTracksOffline
+                        onCacheTracksOffline = viewModel::preCacheTracksOffline,
+                        onShuffleRadio = viewModel::startShuffleRadio,
+                        onOpenAlbum = { selectedAlbumKey = it.key },
+                        onOpenNowPlaying = { showNowPlaying = true },
+                        onGoScanLocal = {
+                            if (uiState.hasLocalPermission) {
+                                viewModel.scanLocalLibrary(showFeedback = true)
+                            } else {
+                                audioPermissionLauncher.launch(LocalMusicScanner.requiredAudioPermission())
+                            }
+                        },
+                        onGoRemoteServers = { openSubPage(SubPage.REMOTE_SERVERS) }
                     )
+
+                    RootTab.MINE -> MineScreen(
+                        uiState = uiState,
+                        resolvePlaylistTracks = viewModel::resolvePlaylistTracks,
+                        onOpenLibrary = { openSubPage(SubPage.LIBRARY) },
+                        onOpenFavorites = { openSubPage(SubPage.FAVORITES) },
+                        onOpenRecents = { openSubPage(SubPage.RECENTS) },
+                        onOpenOfflineCached = { openSubPage(SubPage.OFFLINE_CACHED) },
+                        onOpenPlaylist = { pl ->
+                            activePlaylistId = pl.id
+                            openSubPage(SubPage.PLAYLIST_DETAIL)
+                        },
+                        onCreatePlaylist = viewModel::createPlaylist,
+                        onRenamePlaylist = viewModel::renamePlaylist,
+                        onDeletePlaylist = viewModel::deletePlaylist,
+                        onOpenImportDialog = { showImportDialog = true },
+                        onOpenSettings = {
+                            viewModel.refreshCacheStats()
+                            openSubPage(SubPage.SETTINGS)
+                        },
+                        onOpenRemoteServers = { openSubPage(SubPage.REMOTE_SERVERS) },
+                        onOpenAbout = { openSubPage(SubPage.ABOUT) }
+                    )
+                }
+
+                // Sub-pages rendered inside Scaffold so mini-player & bottom tabs stay accessible
+                AnimatedVisibility(
+                    visible = subPage != SubPage.NONE,
+                    enter = fadeIn() + slideInVertically(initialOffsetY = { it / 12 }),
+                    exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 12 })
+                ) {
+                    when (subPage) {
+                        SubPage.LIBRARY -> LibraryScreen(
+                            uiState = uiState,
+                            onBack = ::navigateBackSubPage,
+                            onPlayTracks = viewModel::playTracks,
+                            onEnqueueNext = viewModel::enqueueNext,
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onAddToPlaylist = { trackToAddToPlaylist = it },
+                            onCacheTracksOffline = viewModel::preCacheTracksOffline,
+                            onOpenAlbum = { selectedAlbumKey = it.key },
+                            onRequestLocalPermission = {
+                                audioPermissionLauncher.launch(LocalMusicScanner.requiredAudioPermission())
+                            },
+                            onScanLocal = { viewModel.scanLocalLibrary(showFeedback = true) },
+                            onOpenScanFilters = { showScanFilterDialog = true },
+                            onGoRemoteServers = { openSubPage(SubPage.REMOTE_SERVERS, returnTo = SubPage.LIBRARY) }
+                        )
+
+                        SubPage.FAVORITES -> TrackCollectionScreen(
+                            title = "我喜欢的",
+                            tracks = uiState.favoriteTracks,
+                            uiState = uiState,
+                            onBack = ::navigateBackSubPage,
+                            onPlayTracks = viewModel::playTracks,
+                            onEnqueueNext = viewModel::enqueueNext,
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onAddToPlaylist = { trackToAddToPlaylist = it },
+                            onCacheTracksOffline = viewModel::preCacheTracksOffline
+                        )
+
+                        SubPage.RECENTS -> TrackCollectionScreen(
+                            title = "最近播放",
+                            tracks = uiState.recentTracks,
+                            uiState = uiState,
+                            onBack = ::navigateBackSubPage,
+                            onPlayTracks = viewModel::playTracks,
+                            onEnqueueNext = viewModel::enqueueNext,
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onAddToPlaylist = { trackToAddToPlaylist = it },
+                            onCacheTracksOffline = viewModel::preCacheTracksOffline
+                        )
+
+                        SubPage.OFFLINE_CACHED -> TrackCollectionScreen(
+                            title = "离线缓存",
+                            tracks = uiState.allTracks.filter { it.stableKey in uiState.cachedTrackKeys },
+                            uiState = uiState,
+                            onBack = ::navigateBackSubPage,
+                            onPlayTracks = viewModel::playTracks,
+                            onEnqueueNext = viewModel::enqueueNext,
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onAddToPlaylist = { trackToAddToPlaylist = it },
+                            onCacheTracksOffline = viewModel::preCacheTracksOffline
+                        )
+
+                        SubPage.PLAYLIST_DETAIL -> {
+                            val pl = activePlaylist
+                            if (pl != null) {
+                                TrackCollectionScreen(
+                                    title = pl.name,
+                                    tracks = viewModel.resolvePlaylistTracks(pl),
+                                    uiState = uiState,
+                                    onBack = ::navigateBackSubPage,
+                                    onPlayTracks = viewModel::playTracks,
+                                    onEnqueueNext = viewModel::enqueueNext,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onAddToPlaylist = { trackToAddToPlaylist = it },
+                                    onCacheTracksOffline = viewModel::preCacheTracksOffline,
+                                    extraActionLabel = "从歌单移除",
+                                    onExtraAction = { t -> viewModel.removeTrackFromPlaylist(pl.id, t.stableKey) }
+                                )
+                            } else {
+                                LaunchedEffect(Unit) { navigateBackSubPage() }
+                            }
+                        }
+
+                        SubPage.SETTINGS -> SettingsScreen(
+                            uiState = uiState,
+                            onBack = ::navigateBackSubPage,
+                            onOpenRemoteServers = { openSubPage(SubPage.REMOTE_SERVERS, returnTo = SubPage.SETTINGS) },
+                            onOpenAudioTools = {
+                                viewModel.refreshCacheStats()
+                                showAudioToolsSheet = true
+                            },
+                            onScanLocal = {
+                                if (uiState.hasLocalPermission) {
+                                    viewModel.scanLocalLibrary(showFeedback = true)
+                                } else {
+                                    audioPermissionLauncher.launch(LocalMusicScanner.requiredAudioPermission())
+                                }
+                            },
+                            onOpenScanFilters = { showScanFilterDialog = true },
+                            onClearCaches = viewModel::clearAllCaches,
+                            onOpenAbout = { openSubPage(SubPage.ABOUT, returnTo = SubPage.SETTINGS) }
+                        )
+
+                        SubPage.REMOTE_SERVERS -> RemoteServersScreen(
+                            uiState = uiState,
+                            onBack = ::navigateBackSubPage,
+                            onSaveServer = viewModel::saveRemoteServer,
+                            onDeleteServer = viewModel::deleteRemoteServer,
+                            onSyncServer = viewModel::syncRemoteServer,
+                            onTestServer = viewModel::testRemoteServer
+                        )
+
+                        SubPage.ABOUT -> AboutScreen(onBack = ::navigateBackSubPage)
+
+                        SubPage.NONE -> Unit
+                    }
+                }
+
+                // Full-Bleed Blurred Album Detail Overlay (keeps mini-player accessible below)
+                AnimatedVisibility(
+                    visible = selectedAlbum != null,
+                    enter = fadeIn() + slideInVertically(initialOffsetY = { it / 10 }),
+                    exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 10 })
+                ) {
+                    selectedAlbum?.let { album ->
+                        AlbumDetailScreen(
+                            album = album,
+                            uiState = uiState,
+                            onBack = { selectedAlbumKey = null },
+                            onPlayTracks = viewModel::playTracks,
+                            onEnqueueNext = viewModel::enqueueNext,
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onAddToPlaylist = { trackToAddToPlaylist = it },
+                            onCacheTracksOffline = viewModel::preCacheTracksOffline
+                        )
+                    }
                 }
             }
         }
 
-        // Full-Bleed Blurred Album Detail Overlay
-        AnimatedVisibility(
-            visible = selectedAlbum != null,
-            enter = fadeIn() + slideInVertically(initialOffsetY = { it / 6 }),
-            exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 6 })
-        ) {
-            selectedAlbum?.let { album ->
-                AlbumDetailScreen(
-                    album = album,
-                    uiState = uiState,
-                    onBack = { selectedAlbumKey = null },
-                    onPlayTracks = viewModel::playTracks,
-                    onEnqueueNext = viewModel::enqueueNext,
-                    onToggleFavorite = viewModel::toggleFavorite,
-                    onAddToPlaylist = { trackToAddToPlaylist = it },
-                    onCacheTracksOffline = viewModel::preCacheTracksOffline
-                )
-            }
-        }
-
-        // Full-Screen Luxury Now Playing Overlay
+        // Full-Screen Now Playing Overlay
         AnimatedVisibility(
             visible = showNowPlaying && uiState.currentTrack != null,
             enter = slideInVertically(initialOffsetY = { it }),
