@@ -1,6 +1,7 @@
 package com.luxiaozhouljt.hifimusic.player
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -9,7 +10,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -34,6 +38,24 @@ class VinylPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
 
+        val spectrumProcessor = AudioSpectrumProcessor { telemetry ->
+            PlaybackServiceBridge.updateAudioTelemetry(telemetry)
+        }
+
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(spectrumProcessor))
+                    .build()
+            }
+        }
+
         val dataSourceFactory = AudioCacheHolder.createRoutingDataSourceFactory(
             context = this,
             networkTransferListener = PlaybackServiceBridge.transferListener
@@ -44,7 +66,7 @@ class VinylPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        val player = ExoPlayer.Builder(this)
+        val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
@@ -89,6 +111,7 @@ class VinylPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         PlaybackServiceBridge.onSleepTimerCommand = null
+        PlaybackServiceBridge.updateAudioTelemetry(AudioTelemetry.SILENT)
         sleepCountdownJob?.cancel()
         serviceScope.cancel()
         HardwareEqualizerManager.release()
@@ -145,15 +168,22 @@ class VinylPlaybackService : MediaSessionService() {
             }
         }
 
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isPlaying) {
+                PlaybackServiceBridge.updateAudioTelemetry(AudioTelemetry.SILENT)
+            }
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState != Player.STATE_BUFFERING) {
                 PlaybackServiceBridge.resetNetworkSpeed()
             }
-            if (playbackState == Player.STATE_ENDED &&
-                PlaybackServiceBridge.sleepTimer.value.mode == SleepTimerMode.STOP_AFTER_TRACK
-            ) {
-                exoPlayer?.pause()
-                PlaybackServiceBridge.updateSleepTimer(SleepTimerState())
+            if (playbackState == Player.STATE_ENDED) {
+                PlaybackServiceBridge.updateAudioTelemetry(AudioTelemetry.SILENT)
+                if (PlaybackServiceBridge.sleepTimer.value.mode == SleepTimerMode.STOP_AFTER_TRACK) {
+                    exoPlayer?.pause()
+                    PlaybackServiceBridge.updateSleepTimer(SleepTimerState())
+                }
             }
         }
 

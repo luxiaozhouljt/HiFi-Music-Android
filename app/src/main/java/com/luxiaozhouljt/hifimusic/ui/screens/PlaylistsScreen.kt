@@ -160,6 +160,7 @@ fun PlaylistsScreen(
                             isCurrentTrack = uiState.currentTrack?.stableKey == track.stableKey,
                             isPlaying = uiState.isPlaying,
                             isFavorite = track.stableKey in uiState.favoriteKeys,
+                            isCachedOffline = track.stableKey in uiState.cachedTrackKeys,
                             onClick = { onPlayTracks(tracks, idx) },
                             onEnqueueNext = { onEnqueueNext(track) },
                             onToggleFavorite = { onToggleFavorite(track) },

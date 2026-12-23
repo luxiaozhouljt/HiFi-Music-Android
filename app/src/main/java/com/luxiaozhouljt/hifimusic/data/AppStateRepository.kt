@@ -3,6 +3,7 @@ package com.luxiaozhouljt.hifimusic.data
 import android.content.Context
 import androidx.core.util.AtomicFile
 import com.luxiaozhouljt.hifimusic.core.model.PlaybackMode
+import com.luxiaozhouljt.hifimusic.core.model.RemoteServerConfig
 import com.luxiaozhouljt.hifimusic.core.model.Track
 import com.luxiaozhouljt.hifimusic.core.model.UserPlaylist
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +23,10 @@ data class PersistedAppState(
     val playbackMode: PlaybackMode = PlaybackMode.REPEAT_ALL,
     val playbackSpeed: Float = 1.0f,
     val favoriteKeys: Set<String> = emptySet(),
+    val recentTrackKeys: List<String> = emptyList(),
     val playlists: List<UserPlaylist> = emptyList(),
+    val remoteServers: List<RemoteServerConfig> = emptyList(),
+    val remoteTracksCache: List<Track> = emptyList(),
     val customLyricsByTrackKey: Map<String, String> = emptyMap(),
     val eqEnabled: Boolean = false,
     val eqPresetIndex: Int = 0,
@@ -33,12 +37,11 @@ data class PersistedAppState(
 
 /**
  * Atomic disk persistence repository backed by [AtomicFile] in app internal storage.
- * All mutations flush to disk BEFORE callers update in-memory UI flows, guaranteeing
- * instant in-place consistency and lossless cold-restart state restoration.
+ * All mutations flush to disk BEFORE updating in-memory UI state.
  */
 class AppStateRepository(context: Context) {
 
-    private val stateFile = File(context.filesDir, "vinyl_hifi_state_v1.json")
+    private val stateFile = File(context.filesDir, "vinyl_hifi_state_v2.json")
     private val atomicFile = AtomicFile(stateFile)
     private val writeMutex = Mutex()
 

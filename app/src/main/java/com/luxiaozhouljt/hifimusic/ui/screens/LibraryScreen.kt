@@ -22,10 +22,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
@@ -47,20 +46,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.luxiaozhouljt.hifimusic.core.library.TrackLibraryEngine
+import com.luxiaozhouljt.hifimusic.core.model.AlbumGroup
 import com.luxiaozhouljt.hifimusic.core.model.Track
+import com.luxiaozhouljt.hifimusic.ui.components.ArtistCircleCard
 import com.luxiaozhouljt.hifimusic.ui.components.TrackRowItem
+import com.luxiaozhouljt.hifimusic.ui.components.VinylAlbumSleeveCard
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
 import com.luxiaozhouljt.hifimusic.viewmodel.MusicUiState
 
-private enum class LibraryTab(val label: String) {
-    ALL("全部曲目"),
-    LOCAL("本地扫描"),
-    ALBUMS("专辑"),
-    ARTISTS("歌手"),
+private enum class SourceFilter(val label: String) {
+    ALL("全部来源"),
+    LOCAL("本机音乐"),
+    REMOTE("电脑曲库")
+}
+
+private enum class LibraryViewTab(val label: String) {
+    ALBUMS("专辑墙"),
+    ARTISTS("歌手墙"),
+    SONGS("全部歌曲"),
     FOLDERS("目录")
 }
 
@@ -71,12 +78,28 @@ fun LibraryScreen(
     onEnqueueNext: (Track) -> Unit,
     onToggleFavorite: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
+    onCacheTracksOffline: (String, List<Track>) -> Unit,
+    onOpenAlbum: (AlbumGroup) -> Unit,
     onRequestLocalPermission: () -> Unit,
     onScanLocal: () -> Unit,
-    onOpenScanFilters: () -> Unit
+    onOpenScanFilters: () -> Unit,
+    onGoRemoteServers: () -> Unit
 ) {
-    var selectedTab by rememberSaveable { mutableStateOf(LibraryTab.ALL) }
-    var selectedGroupName by rememberSaveable { mutableStateOf<String?>(null) }
+    var sourceFilter by rememberSaveable { mutableStateOf(SourceFilter.ALL) }
+    var viewTab by rememberSaveable { mutableStateOf(LibraryViewTab.ALBUMS) }
+    var drillTitle by rememberSaveable { mutableStateOf<String?>(null) }
+    var drillKind by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val scopedTracks = remember(uiState.allTracks, uiState.localTracks, uiState.remoteTracks, sourceFilter) {
+        when (sourceFilter) {
+            SourceFilter.ALL -> uiState.allTracks
+            SourceFilter.LOCAL -> uiState.localTracks
+            SourceFilter.REMOTE -> uiState.remoteTracks
+        }
+    }
+
+    val scopedAlbums = remember(scopedTracks) { TrackLibraryEngine.groupAlbums(scopedTracks) }
+    val scopedArtists = remember(scopedTracks) { TrackLibraryEngine.groupArtists(scopedTracks) }
 
     Column(
         modifier = Modifier
@@ -89,29 +112,28 @@ fun LibraryScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (selectedGroupName != null) {
+            if (drillTitle != null) {
                 IconButton(
-                    onClick = { selectedGroupName = null },
+                    onClick = {
+                        drillTitle = null
+                        drillKind = null
+                    },
                     modifier = Modifier.size(36.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "返回",
-                        tint = VinylColors.MistText
-                    )
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = VinylColors.MistText)
                 }
                 Spacer(modifier = Modifier.width(6.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = selectedGroupName ?: "音乐曲库",
+                    text = drillTitle ?: "音乐曲库",
                     style = MaterialTheme.typography.headlineMedium,
                     color = VinylColors.MistText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "共 ${uiState.allTracks.size} 首 · 本地 ${uiState.localTracks.size} 首",
+                    text = "共 ${uiState.allTracks.size} 首 · 本地 ${uiState.localTracks.size} · 电脑 ${uiState.remoteTracks.size}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = VinylColors.MutedSlateText,
                     maxLines = 1,
@@ -119,26 +141,18 @@ fun LibraryScreen(
                 )
             }
             IconButton(onClick = onOpenScanFilters) {
-                Icon(
-                    imageVector = Icons.Rounded.FilterList,
-                    contentDescription = "本地过滤设置",
-                    tint = VinylColors.MutedSlateText
-                )
+                Icon(Icons.Rounded.FilterList, contentDescription = "本地过滤", tint = VinylColors.MutedSlateText)
             }
             IconButton(
                 onClick = {
                     if (uiState.hasLocalPermission) onScanLocal() else onRequestLocalPermission()
                 }
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = "重新扫描本地音乐",
-                    tint = VinylColors.AmberGold
-                )
+                Icon(Icons.Rounded.Refresh, contentDescription = "扫描本地", tint = VinylColors.AmberGold)
             }
         }
 
-        if (uiState.isScanningLocal) {
+        if (uiState.isScanningLocal || uiState.syncingServerIds.isNotEmpty()) {
             LinearProgressIndicator(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -148,20 +162,18 @@ fun LibraryScreen(
             )
         }
 
-        if (selectedGroupName == null) {
+        if (drillTitle == null) {
+            // Source Filter Pills
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(LibraryTab.entries, key = { it.name }) { tab ->
-                    val active = tab == selectedTab
+                items(SourceFilter.entries, key = { "src_${it.name}" }) { sf ->
+                    val active = sf == sourceFilter
                     FilterChip(
                         selected = active,
-                        onClick = {
-                            selectedTab = tab
-                            selectedGroupName = null
-                        },
-                        label = { Text(tab.label) },
+                        onClick = { sourceFilter = sf },
+                        label = { Text(sf.label, style = MaterialTheme.typography.labelMedium) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = VinylColors.AmberContainer,
                             selectedLabelColor = VinylColors.ChampagneGold,
@@ -177,117 +189,236 @@ fun LibraryScreen(
                     )
                 }
             }
+
+            // View Mode Tabs
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(LibraryViewTab.entries, key = { "vt_${it.name}" }) { vt ->
+                    val active = vt == viewTab
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (active) VinylColors.ElevatedCard else VinylColors.ObsidianBg,
+                        border = BorderStroke(
+                            0.8.dp,
+                            if (active) VinylColors.AmberGold.copy(alpha = 0.48f) else VinylColors.HairlineBorder
+                        ),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { viewTab = vt }
+                    ) {
+                        Text(
+                            text = vt.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (active) VinylColors.ChampagneGold else VinylColors.MutedSlateText,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(6.dp))
 
         when {
-            selectedGroupName != null -> {
-                val groupTracks = remember(uiState.allTracks, selectedTab, selectedGroupName) {
-                    when (selectedTab) {
-                        LibraryTab.ALBUMS -> uiState.allTracks.filter { it.album == selectedGroupName }
-                        LibraryTab.ARTISTS -> uiState.allTracks.filter { it.artist == selectedGroupName }
-                        LibraryTab.FOLDERS -> uiState.allTracks.filter { it.folderName == selectedGroupName }
-                        else -> uiState.allTracks
+            drillTitle != null -> {
+                val filtered = remember(scopedTracks, drillKind, drillTitle) {
+                    when (drillKind) {
+                        "ARTIST" -> scopedTracks.filter { it.artist == drillTitle }
+                        "FOLDER" -> scopedTracks.filter { it.folderName == drillTitle }
+                        else -> scopedTracks
                     }
                 }
-                TrackListContent(
-                    tracks = groupTracks,
-                    keyPrefix = "grp_${selectedTab.name}_${selectedGroupName}",
+                LibraryTrackList(
+                    tracks = filtered,
+                    keyPrefix = "drill_${drillKind}_${drillTitle}",
                     uiState = uiState,
                     onPlayTracks = onPlayTracks,
                     onEnqueueNext = onEnqueueNext,
                     onToggleFavorite = onToggleFavorite,
-                    onAddToPlaylist = onAddToPlaylist
+                    onAddToPlaylist = onAddToPlaylist,
+                    onCacheTracksOffline = onCacheTracksOffline
                 )
             }
 
-            selectedTab == LibraryTab.ALL -> {
-                TrackListContent(
-                    tracks = uiState.allTracks,
-                    keyPrefix = "lib_all",
-                    uiState = uiState,
-                    onPlayTracks = onPlayTracks,
-                    onEnqueueNext = onEnqueueNext,
-                    onToggleFavorite = onToggleFavorite,
-                    onAddToPlaylist = onAddToPlaylist
-                )
-            }
-
-            selectedTab == LibraryTab.LOCAL -> {
-                if (!uiState.hasLocalPermission) {
-                    LocalPermissionCard(onRequestPermission = onRequestLocalPermission)
-                } else if (uiState.localTracks.isEmpty() && !uiState.isScanningLocal) {
-                    EmptyLibraryCard(
-                        title = "未发现符合条件的本地音乐",
-                        subtitle = "当前已自动过滤短于 ${uiState.localMinDurationMs / 1000} 秒的提示音，可在右上角调整过滤规则或重新扫描。",
-                        actionLabel = "立即扫描",
-                        onAction = onScanLocal
-                    )
-                } else {
-                    TrackListContent(
-                        tracks = uiState.localTracks,
-                        keyPrefix = "lib_local",
-                        uiState = uiState,
-                        onPlayTracks = onPlayTracks,
-                        onEnqueueNext = onEnqueueNext,
-                        onToggleFavorite = onToggleFavorite,
-                        onAddToPlaylist = onAddToPlaylist
-                    )
-                }
-            }
-
-            selectedTab == LibraryTab.ALBUMS -> {
-                val albums = remember(uiState.allTracks) {
-                    uiState.allTracks.groupBy { it.album.ifBlank { "未知专辑" } }.entries
-                        .sortedBy { it.key.lowercase() }
-                }
-                GroupListContent(
-                    entries = albums,
-                    keyPrefix = "album",
-                    icon = Icons.Rounded.Album,
-                    onSelect = { selectedGroupName = it }
-                )
-            }
-
-            selectedTab == LibraryTab.ARTISTS -> {
-                val artists = remember(uiState.allTracks) {
-                    uiState.allTracks.groupBy { it.artist.ifBlank { "未知艺术家" } }.entries
-                        .sortedBy { it.key.lowercase() }
-                }
-                GroupListContent(
-                    entries = artists,
-                    keyPrefix = "artist",
-                    icon = Icons.Rounded.Person,
-                    onSelect = { selectedGroupName = it }
-                )
-            }
-
-            selectedTab == LibraryTab.FOLDERS -> {
-                val folders = remember(uiState.allTracks) {
-                    uiState.allTracks.groupBy { it.folderName.ifBlank { "默认目录" } }.entries
-                        .sortedBy { it.key.lowercase() }
-                }
-                GroupListContent(
-                    entries = folders,
-                    keyPrefix = "folder",
+            sourceFilter == SourceFilter.LOCAL && !uiState.hasLocalPermission -> {
+                LibraryEmptyPrompt(
                     icon = Icons.Rounded.Folder,
-                    onSelect = { selectedGroupName = it }
+                    title = "授予本地音频权限",
+                    subtitle = "仅用于读取本机无损/MP3 音频与内嵌封面标签，不收集任何个人数据。",
+                    actionLabel = "授权并扫描",
+                    onAction = onRequestLocalPermission
                 )
+            }
+
+            sourceFilter == SourceFilter.REMOTE && uiState.remoteTracks.isEmpty() -> {
+                LibraryEmptyPrompt(
+                    icon = Icons.Rounded.Dns,
+                    title = "尚未同步电脑曲库",
+                    subtitle = "前往「远程」页添加 Navidrome 或 WebDAV 服务器，同步后即可在此浏览整套专辑封面墙。",
+                    actionLabel = "前往配置电脑服务器",
+                    onAction = onGoRemoteServers
+                )
+            }
+
+            scopedTracks.isEmpty() -> {
+                LibraryEmptyPrompt(
+                    icon = Icons.Rounded.Folder,
+                    title = "当前分类暂无曲目",
+                    subtitle = "可以点击右上角扫描手机本地音乐，或前往「远程」页连接电脑 Navidrome / WebDAV。",
+                    actionLabel = if (uiState.hasLocalPermission) "重新扫描本地" else "授予本地权限",
+                    onAction = { if (uiState.hasLocalPermission) onScanLocal() else onRequestLocalPermission() }
+                )
+            }
+
+            viewTab == LibraryViewTab.ALBUMS -> {
+                val pairs = scopedAlbums.chunked(2)
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(items = pairs, key = { p -> "lib_alb_${p.first().key}" }) { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            VinylAlbumSleeveCard(
+                                album = pair[0],
+                                onClick = { onOpenAlbum(pair[0]) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (pair.size > 1) {
+                                VinylAlbumSleeveCard(
+                                    album = pair[1],
+                                    onClick = { onOpenAlbum(pair[1]) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+
+            viewTab == LibraryViewTab.ARTISTS -> {
+                val rows = scopedArtists.chunked(3)
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(items = rows, key = { r -> "lib_art_${r.first().key}" }) { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            row.forEach { artist ->
+                                ArtistCircleCard(
+                                    artist = artist,
+                                    onClick = {
+                                        drillKind = "ARTIST"
+                                        drillTitle = artist.name
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat(3 - row.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+
+            viewTab == LibraryViewTab.SONGS -> {
+                LibraryTrackList(
+                    tracks = scopedTracks,
+                    keyPrefix = "lib_songs_${sourceFilter.name}",
+                    uiState = uiState,
+                    onPlayTracks = onPlayTracks,
+                    onEnqueueNext = onEnqueueNext,
+                    onToggleFavorite = onToggleFavorite,
+                    onAddToPlaylist = onAddToPlaylist,
+                    onCacheTracksOffline = onCacheTracksOffline
+                )
+            }
+
+            viewTab == LibraryViewTab.FOLDERS -> {
+                val folders = remember(scopedTracks) {
+                    scopedTracks.groupBy { it.folderName.ifBlank { "默认目录" } }.entries
+                        .sortedBy { it.key.lowercase() }
+                }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(
+                        items = folders,
+                        key = { idx, entry -> "fld_${idx}_${entry.key}" }
+                    ) { _, entry ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = VinylColors.GlassCard,
+                            border = BorderStroke(0.75.dp, VinylColors.GlassBorderBrush),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    drillKind = "FOLDER"
+                                    drillTitle = entry.key
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(VinylColors.ElevatedCard),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Folder, contentDescription = null, tint = VinylColors.AmberGold)
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = entry.key,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = VinylColors.MistText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${entry.value.size} 首曲目",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = VinylColors.MutedSlateText
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun TrackListContent(
+private fun LibraryTrackList(
     tracks: List<Track>,
     keyPrefix: String,
     uiState: MusicUiState,
     onPlayTracks: (List<Track>, Int) -> Unit,
     onEnqueueNext: (Track) -> Unit,
     onToggleFavorite: (Track) -> Unit,
-    onAddToPlaylist: (Track) -> Unit
+    onAddToPlaylist: (Track) -> Unit,
+    onCacheTracksOffline: (String, List<Track>) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -295,7 +426,7 @@ private fun TrackListContent(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         if (tracks.isNotEmpty()) {
-            item(key = "${keyPrefix}_play_all") {
+            item(key = "${keyPrefix}_hdr") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -319,18 +450,9 @@ private fun TrackListContent(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                tint = VinylColors.ChampagneGold,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = VinylColors.ChampagneGold, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "播放全部",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = VinylColors.ChampagneGold
-                            )
+                            Text("播放全部", style = MaterialTheme.typography.labelMedium, color = VinylColors.ChampagneGold)
                         }
                     }
                 }
@@ -345,93 +467,20 @@ private fun TrackListContent(
                 isCurrentTrack = uiState.currentTrack?.stableKey == track.stableKey,
                 isPlaying = uiState.isPlaying,
                 isFavorite = track.stableKey in uiState.favoriteKeys,
+                isCachedOffline = track.stableKey in uiState.cachedTrackKeys,
                 onClick = { onPlayTracks(tracks, index) },
                 onEnqueueNext = { onEnqueueNext(track) },
                 onToggleFavorite = { onToggleFavorite(track) },
-                onAddToPlaylist = { onAddToPlaylist(track) }
+                onAddToPlaylist = { onAddToPlaylist(track) },
+                onCacheOffline = { onCacheTracksOffline(track.title, listOf(track)) }
             )
         }
     }
 }
 
 @Composable
-private fun GroupListContent(
-    entries: List<Map.Entry<String, List<Track>>>,
-    keyPrefix: String,
-    icon: ImageVector,
-    onSelect: (String) -> Unit
-) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        itemsIndexed(
-            items = entries,
-            key = { idx, entry -> "${keyPrefix}_${idx}_${entry.key}" }
-        ) { _, entry ->
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = VinylColors.SlateCard,
-                border = BorderStroke(0.75.dp, VinylColors.HairlineBorder),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onSelect(entry.key) }
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(VinylColors.ElevatedCard),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = VinylColors.AmberGold,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = entry.key,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                            color = VinylColors.MistText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${entry.value.size} 首曲目",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = VinylColors.MutedSlateText
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LocalPermissionCard(onRequestPermission: () -> Unit) {
-    EmptyLibraryCard(
-        title = "授予本地音频读取权限",
-        subtitle = "仅用于通过系统 MediaStore 扫描本机音乐文件及内嵌封面标签，不收集或上传任何隐私数据。",
-        actionLabel = "授权并扫描本地音乐",
-        onAction = onRequestPermission
-    )
-}
-
-@Composable
-private fun EmptyLibraryCard(
+private fun LibraryEmptyPrompt(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,
     actionLabel: String,
@@ -444,32 +493,19 @@ private fun EmptyLibraryCard(
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = VinylColors.SlateCard,
-            border = BorderStroke(0.8.dp, VinylColors.HairlineBorder)
+            shape = RoundedCornerShape(20.dp),
+            color = VinylColors.GlassCard,
+            border = BorderStroke(0.85.dp, VinylColors.GlassBorderBrush)
         ) {
             Column(
                 modifier = Modifier.padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Folder,
-                    contentDescription = null,
-                    tint = VinylColors.AmberGold,
-                    modifier = Modifier.size(42.dp)
-                )
+                Icon(imageVector = icon, contentDescription = null, tint = VinylColors.AmberGold, modifier = Modifier.size(42.dp))
                 Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = VinylColors.MistText
-                )
+                Text(title, style = MaterialTheme.typography.titleLarge, color = VinylColors.MistText)
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = VinylColors.MutedSlateText
-                )
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = VinylColors.MutedSlateText)
                 Spacer(modifier = Modifier.height(16.dp))
                 Button(
                     onClick = onAction,
@@ -479,7 +515,7 @@ private fun EmptyLibraryCard(
                     ),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text(actionLabel, fontWeight = FontWeight.SemiBold)
+                    Text(actionLabel, fontWeight = FontWeight.Bold)
                 }
             }
         }

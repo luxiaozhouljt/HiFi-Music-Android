@@ -29,10 +29,16 @@ data class LiveDecodedAudioMeta(
     val mimeType: String? = null
 )
 
-/**
- * Process-scoped reactive bridge connecting [VinylPlaybackService] (background Media3 engine)
- * with UI controllers for network throughput, sleep timer, and decoded track telemetry.
- */
+data class AudioTelemetry(
+    val bands: List<Float> = List(16) { 0f },
+    val leftVu: Float = 0f,
+    val rightVu: Float = 0f
+) {
+    companion object {
+        val SILENT = AudioTelemetry()
+    }
+}
+
 @OptIn(UnstableApi::class)
 object PlaybackServiceBridge {
 
@@ -44,6 +50,9 @@ object PlaybackServiceBridge {
 
     private val _liveDecodedMeta = MutableStateFlow(LiveDecodedAudioMeta())
     val liveDecodedMeta: StateFlow<LiveDecodedAudioMeta> = _liveDecodedMeta.asStateFlow()
+
+    private val _audioTelemetry = MutableStateFlow(AudioTelemetry.SILENT)
+    val audioTelemetry: StateFlow<AudioTelemetry> = _audioTelemetry.asStateFlow()
 
     @Volatile
     var onSleepTimerCommand: ((SleepTimerMode, Int) -> Unit)? = null
@@ -98,6 +107,10 @@ object PlaybackServiceBridge {
 
     fun updateLiveDecodedMeta(meta: LiveDecodedAudioMeta) {
         _liveDecodedMeta.value = meta
+    }
+
+    fun updateAudioTelemetry(telemetry: AudioTelemetry) {
+        _audioTelemetry.value = telemetry
     }
 
     fun requestSleepTimer(mode: SleepTimerMode, minutes: Int = 0) {

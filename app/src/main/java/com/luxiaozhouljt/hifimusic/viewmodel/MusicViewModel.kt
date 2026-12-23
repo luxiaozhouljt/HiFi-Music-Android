@@ -17,17 +17,25 @@ import com.luxiaozhouljt.hifimusic.core.library.LatestTaskRunner
 import com.luxiaozhouljt.hifimusic.core.library.RequestSequenceGuard
 import com.luxiaozhouljt.hifimusic.core.library.TrackLibraryEngine
 import com.luxiaozhouljt.hifimusic.core.lyrics.LrcParser
+import com.luxiaozhouljt.hifimusic.core.model.AlbumGroup
+import com.luxiaozhouljt.hifimusic.core.model.ArtistGroup
 import com.luxiaozhouljt.hifimusic.core.model.ParsedLyrics
 import com.luxiaozhouljt.hifimusic.core.model.PlaybackMode
 import com.luxiaozhouljt.hifimusic.core.model.QueueState
+import com.luxiaozhouljt.hifimusic.core.model.RemoteServerConfig
 import com.luxiaozhouljt.hifimusic.core.model.Track
+import com.luxiaozhouljt.hifimusic.core.model.TrackSourceType
 import com.luxiaozhouljt.hifimusic.core.model.UserPlaylist
 import com.luxiaozhouljt.hifimusic.core.playlist.PlaylistParser
 import com.luxiaozhouljt.hifimusic.core.queue.PlaybackQueueEngine
-import com.luxiaozhouljt.hifimusic.data.BuiltInCatalog
 import com.luxiaozhouljt.hifimusic.data.LocalMusicScanner
+import com.luxiaozhouljt.hifimusic.data.NetworkQualityDetector
 import com.luxiaozhouljt.hifimusic.data.PersistedAppState
+import com.luxiaozhouljt.hifimusic.data.RemoteAuthRegistry
+import com.luxiaozhouljt.hifimusic.data.RemoteLibraryClient
+import com.luxiaozhouljt.hifimusic.data.ServerConnectionTestResult
 import com.luxiaozhouljt.hifimusic.player.AudioCacheHolder
+import com.luxiaozhouljt.hifimusic.player.AudioTelemetry
 import com.luxiaozhouljt.hifimusic.player.CacheStats
 import com.luxiaozhouljt.hifimusic.player.EqualizerUiState
 import com.luxiaozhouljt.hifimusic.player.HardwareEqualizerManager
@@ -62,16 +70,32 @@ data class PlaybackErrorUi(
     val trackKey: String?
 )
 
+data class OfflinePreCacheProgress(
+    val active: Boolean = false,
+    val label: String = "",
+    val completed: Int = 0,
+    val total: Int = 0
+)
+
 data class MusicUiState(
-    val builtInTracks: List<Track> = BuiltInCatalog.tracks,
     val localTracks: List<Track> = emptyList(),
+    val remoteTracks: List<Track> = emptyList(),
     val importedTracks: List<Track> = emptyList(),
-    val allTracks: List<Track> = BuiltInCatalog.tracks,
+    val allTracks: List<Track> = emptyList(),
+    val albums: List<AlbumGroup> = emptyList(),
+    val artists: List<ArtistGroup> = emptyList(),
+    val recentTrackKeys: List<String> = emptyList(),
     val allDiscoveredFolders: List<String> = emptyList(),
+
     val hasLocalPermission: Boolean = false,
     val isScanningLocal: Boolean = false,
     val localMinDurationMs: Long = 15_000L,
     val excludedFolders: Set<String> = emptySet(),
+
+    val remoteServers: List<RemoteServerConfig> = emptyList(),
+    val serverStatuses: Map<String, ServerConnectionTestResult> = emptyMap(),
+    val syncingServerIds: Set<String> = emptySet(),
+    val isOnWifi: Boolean = true,
 
     val queueState: QueueState = QueueState(),
     val isPlaying: Boolean = false,
@@ -82,6 +106,7 @@ data class MusicUiState(
     val playbackError: PlaybackErrorUi? = null,
     val networkBytesPerSec: Long = 0L,
     val liveDecodedMeta: LiveDecodedAudioMeta = LiveDecodedAudioMeta(),
+    val audioTelemetry: AudioTelemetry = AudioTelemetry.SILENT,
 
     val currentLyrics: ParsedLyrics = ParsedLyrics(),
     val isLoadingLyrics: Boolean = false,
@@ -96,6 +121,8 @@ data class MusicUiState(
     val equalizer: EqualizerUiState = EqualizerUiState(),
     val sleepTimer: SleepTimerState = SleepTimerState(),
     val cacheStats: CacheStats = CacheStats(),
+    val cachedTrackKeys: Set<String> = emptySet(),
+    val preCacheProgress: OfflinePreCacheProgress = OfflinePreCacheProgress(),
     val isClearingCache: Boolean = false,
 
     val bannerMessage: String? = null
@@ -104,6 +131,12 @@ data class MusicUiState(
 
     val favoriteTracks: List<Track>
         get() = allTracks.filter { it.stableKey in favoriteKeys }
+
+    val recentTracks: List<Track>
+        get() {
+            val map = allTracks.associateBy { it.stableKey }
+            return recentTrackKeys.mapNotNull { map[it] }
+        }
 }
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
@@ -115,6 +148,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val searchRunner = LatestTaskRunner<List<Track>>(viewModelScope)
     private val scanGuard = RequestSequenceGuard()
     private val lyricGuard = RequestSequenceGuard()
+    private val remoteSyncGuard = RequestSequenceGuard()
 
     private var scanJob: Job? = null
     private var lyricJob: Job? = null
@@ -126,7 +160,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var lastSavedPosMs = 0L
 
     private val _uiState = MutableStateFlow(
-        MusicUiState(hasLocalPermission = LocalMusicScanner.hasAudioPermission(application))
+        MusicUiState(
+            hasLocalPermission = LocalMusicScanner.hasAudioPermission(application),
+            isOnWifi = NetworkQualityDetector.isOnUnmeteredWifi(application)
+        )
     )
     val uiState: StateFlow<MusicUiState> = _uiState.asStateFlow()
 
@@ -159,12 +196,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(liveDecodedMeta = meta) }
             }
         }
+        viewModelScope.launch {
+            PlaybackServiceBridge.audioTelemetry.collect { tel ->
+                _uiState.update { it.copy(audioTelemetry = tel) }
+            }
+        }
     }
 
     private fun initializeAppAndPlayer() {
         viewModelScope.launch {
             val saved = stateRepo.load()
             persistedCache = saved
+            RemoteAuthRegistry.updateServers(saved.remoteServers)
 
             HardwareEqualizerManager.configureSavedSettings(
                 enabled = saved.eqEnabled,
@@ -173,27 +216,36 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             )
 
             val restoredImported = saved.playlists.flatMap { it.importedTracks }
-            val initialAll = TrackLibraryEngine.deduplicate(BuiltInCatalog.tracks + restoredImported)
+            val restoredRemote = saved.remoteTracksCache
+            val merged = TrackLibraryEngine.deduplicate(restoredRemote + restoredImported)
+            val cachedKeys = withContext(Dispatchers.IO) {
+                AudioCacheHolder.findCachedTrackKeys(app, merged)
+            }
 
-            val initialQueueTracks = saved.queueTracks.ifEmpty { BuiltInCatalog.tracks }
+            val initialQueueTracks = saved.queueTracks
             val startIdx = saved.currentTrackKey?.let { savedKey ->
                 initialQueueTracks.indexOfFirst { it.stableKey == savedKey }.takeIf { it >= 0 }
             } ?: 0
 
-            val initialQueue = queueEngine.setQueue(
-                tracks = initialQueueTracks,
-                startIndex = startIdx,
-                mode = saved.playbackMode
-            )
+            val initialQueue = if (initialQueueTracks.isNotEmpty()) {
+                queueEngine.setQueue(initialQueueTracks, startIndex = startIdx, mode = saved.playbackMode)
+            } else {
+                QueueState(mode = saved.playbackMode)
+            }
 
             val initialPos = saved.lastPositionMs.coerceAtLeast(0L)
             val initialDuration = initialQueue.currentTrack?.durationMs ?: 0L
 
             _uiState.update {
                 it.copy(
+                    remoteServers = saved.remoteServers,
+                    remoteTracks = restoredRemote,
                     importedTracks = restoredImported,
-                    allTracks = initialAll,
-                    searchResults = initialAll,
+                    allTracks = merged,
+                    albums = TrackLibraryEngine.groupAlbums(merged),
+                    artists = TrackLibraryEngine.groupArtists(merged),
+                    searchResults = merged,
+                    recentTrackKeys = saved.recentTrackKeys,
                     queueState = initialQueue,
                     positionMs = initialPos,
                     durationMs = initialDuration,
@@ -201,7 +253,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     favoriteKeys = saved.favoriteKeys,
                     playlists = saved.playlists,
                     localMinDurationMs = saved.localMinDurationMs,
-                    excludedFolders = saved.excludedFolders
+                    excludedFolders = saved.excludedFolders,
+                    cachedTrackKeys = cachedKeys,
+                    isOnWifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
                 )
             }
 
@@ -216,6 +270,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
             if (LocalMusicScanner.hasAudioPermission(app)) {
                 scanLocalLibrary(showFeedback = false)
+            }
+            // Silently probe configured servers for online status pill
+            saved.remoteServers.filter { it.enabled }.forEach { srv ->
+                launch {
+                    val res = RemoteLibraryClient.testConnection(srv)
+                    _uiState.update { st -> st.copy(serverStatuses = st.serverStatuses + (srv.id to res)) }
+                }
             }
         }
     }
@@ -232,7 +293,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             controller.addListener(controllerListener)
 
             if (controller.mediaItemCount == 0 && !initialQueue.isEmpty) {
-                // Prepare restored playback context PAUSED — never start loud audio automatically on cold launch.
                 syncQueueToController(
                     queue = initialQueue,
                     startPositionMs = restorePositionMs,
@@ -240,7 +300,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 controller.setPlaybackParameters(PlaybackParameters(restoreSpeed))
             } else if (controller.mediaItemCount > 0) {
-                // Reconnect to already-running background playback session seamlessly!
                 syncStateFromRunningController(controller)
             }
             startProgressTicker()
@@ -306,6 +365,151 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // ==================== Remote Servers (Navidrome / Subsonic & WebDAV) ====================
+
+    fun saveRemoteServer(config: RemoteServerConfig, autoSync: Boolean = true) {
+        viewModelScope.launch {
+            val isNew = _uiState.value.remoteServers.none { it.id == config.id }
+            val updated = if (isNew) {
+                listOf(config) + _uiState.value.remoteServers
+            } else {
+                _uiState.value.remoteServers.map { if (it.id == config.id) config else it }
+            }
+            RemoteAuthRegistry.updateServers(updated)
+            val nextPersisted = persistedCache.copy(remoteServers = updated)
+            stateRepo.save(nextPersisted)
+            persistedCache = nextPersisted
+            _uiState.update {
+                it.copy(
+                    remoteServers = updated,
+                    bannerMessage = "已保存服务器「${config.name}」"
+                )
+            }
+            if (autoSync && config.enabled) {
+                syncRemoteServer(config.id)
+            }
+        }
+    }
+
+    fun deleteRemoteServer(serverId: String) {
+        viewModelScope.launch {
+            val updatedServers = _uiState.value.remoteServers.filterNot { it.id == serverId }
+            val remainingRemoteTracks = _uiState.value.remoteTracks.filterNot { it.remoteServerId == serverId }
+            RemoteAuthRegistry.updateServers(updatedServers)
+
+            val nextPersisted = persistedCache.copy(
+                remoteServers = updatedServers,
+                remoteTracksCache = remainingRemoteTracks
+            )
+            stateRepo.save(nextPersisted)
+            persistedCache = nextPersisted
+
+            rebuildCombinedLibrary(
+                newRemoteTracks = remainingRemoteTracks,
+                newServers = updatedServers,
+                message = "已移除远程曲库服务器"
+            )
+        }
+    }
+
+    fun testRemoteServer(config: RemoteServerConfig, onResult: (ServerConnectionTestResult) -> Unit) {
+        viewModelScope.launch {
+            val res = RemoteLibraryClient.testConnection(config)
+            _uiState.update { it.copy(serverStatuses = it.serverStatuses + (config.id to res)) }
+            onResult(res)
+        }
+    }
+
+    fun syncRemoteServer(serverId: String) {
+        val server = _uiState.value.remoteServers.firstOrNull { it.id == serverId } ?: return
+        val token = remoteSyncGuard.nextToken()
+        viewModelScope.launch {
+            val onWifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
+            _uiState.update {
+                it.copy(
+                    isOnWifi = onWifi,
+                    syncingServerIds = it.syncingServerIds + serverId
+                )
+            }
+            try {
+                val test = RemoteLibraryClient.testConnection(server)
+                _uiState.update { it.copy(serverStatuses = it.serverStatuses + (serverId to test)) }
+                if (!test.ok) {
+                    _uiState.update { it.copy(bannerMessage = "连接「${server.name}」失败：${test.detail}") }
+                    return@launch
+                }
+
+                val fetched = RemoteLibraryClient.syncServerTracks(server, isOnWifi = onWifi)
+                if (!remoteSyncGuard.isCurrent(token)) return@launch
+
+                val otherServersTracks = _uiState.value.remoteTracks.filterNot { it.remoteServerId == serverId }
+                val combinedRemote = TrackLibraryEngine.deduplicate(fetched + otherServersTracks)
+
+                val nextPersisted = persistedCache.copy(remoteTracksCache = combinedRemote)
+                stateRepo.save(nextPersisted)
+                persistedCache = nextPersisted
+
+                rebuildCombinedLibrary(
+                    newRemoteTracks = combinedRemote,
+                    message = "已同步「${server.name}」：共 ${fetched.size} 首曲目"
+                )
+            } catch (t: Throwable) {
+                _uiState.update {
+                    it.copy(bannerMessage = "同步「${server.name}」失败：${t.localizedMessage ?: "网络异常"}")
+                }
+            } finally {
+                _uiState.update { it.copy(syncingServerIds = it.syncingServerIds - serverId) }
+            }
+        }
+    }
+
+    fun preCacheTracksOffline(label: String, tracks: List<Track>) {
+        val remoteOnly = tracks.filter { it.isRemoteStream }
+        if (remoteOnly.isEmpty()) {
+            _uiState.update { it.copy(bannerMessage = "这些曲目已在本地存储中，无需额外缓存") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    preCacheProgress = OfflinePreCacheProgress(
+                        active = true,
+                        label = label,
+                        completed = 0,
+                        total = remoteOnly.size
+                    )
+                )
+            }
+            try {
+                val okCount = AudioCacheHolder.preCacheTracks(app, remoteOnly) { done, total, _ ->
+                    _uiState.update {
+                        it.copy(
+                            preCacheProgress = OfflinePreCacheProgress(
+                                active = true,
+                                label = label,
+                                completed = done,
+                                total = total
+                            )
+                        )
+                    }
+                }
+                val cachedKeys = withContext(Dispatchers.IO) {
+                    AudioCacheHolder.findCachedTrackKeys(app, _uiState.value.allTracks)
+                }
+                val stats = AudioCacheHolder.computeCacheStats(app)
+                _uiState.update {
+                    it.copy(
+                        cachedTrackKeys = cachedKeys,
+                        cacheStats = stats,
+                        bannerMessage = "已离线缓存「$label」：$okCount / ${remoteOnly.size} 首"
+                    )
+                }
+            } finally {
+                _uiState.update { it.copy(preCacheProgress = OfflinePreCacheProgress()) }
+            }
+        }
+    }
+
     // ==================== Playback Controls ====================
 
     fun playTracks(tracks: List<Track>, startIndex: Int = 0) {
@@ -318,14 +522,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         applyQueueChange(newQueue, startPositionMs = 0L, playWhenReady = true)
     }
 
-    fun playSingleTrack(track: Track, contextList: List<Track> = _uiState.value.allTracks) {
-        val list = if (contextList.any { it.stableKey == track.stableKey }) {
-            contextList
-        } else {
-            listOf(track) + contextList
+    fun startShuffleRadio() {
+        val pool = _uiState.value.allTracks
+        if (pool.isEmpty()) {
+            _uiState.update { it.copy(bannerMessage = "曲库暂无曲目，请先扫描本地音乐或连接电脑远程库") }
+            return
         }
-        val idx = list.indexOfFirst { it.stableKey == track.stableKey }.coerceAtLeast(0)
-        playTracks(list, idx)
+        val startIdx = kotlin.random.Random.nextInt(pool.size)
+        val newQueue = queueEngine.setQueue(
+            tracks = pool,
+            startIndex = startIdx,
+            mode = PlaybackMode.SHUFFLE
+        )
+        applyQueueChange(newQueue, startPositionMs = 0L, playWhenReady = true)
     }
 
     fun playQueueIndex(index: Int) {
@@ -494,6 +703,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     bannerMessage = if (added) "已收藏：${track.title}" else "已取消收藏"
                 )
             }
+            // Mirror favorite to Navidrome if applicable
+            if (track.sourceType == TrackSourceType.NAVIDROME_SUBSONIC) {
+                launch {
+                    RemoteLibraryClient.syncFavoriteToServer(track, added, _uiState.value.remoteServers)
+                }
+            }
         }
     }
 
@@ -560,7 +775,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val nextPersisted = persistedCache.copy(playlists = updatedList)
             stateRepo.save(nextPersisted)
             persistedCache = nextPersisted
-            refreshCombinedLibrary(updatedPlaylists = updatedList, message = "已删除歌单")
+            rebuildCombinedLibrary(newPlaylists = updatedList, message = "已删除歌单")
         }
     }
 
@@ -602,7 +817,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val nextPersisted = persistedCache.copy(playlists = updatedList)
             stateRepo.save(nextPersisted)
             persistedCache = nextPersisted
-            refreshCombinedLibrary(updatedPlaylists = updatedList, message = "已从歌单移除")
+            rebuildCombinedLibrary(newPlaylists = updatedList, message = "已从歌单移除")
         }
     }
 
@@ -627,11 +842,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             )
             val updatedList = listOf(newPl) + _uiState.value.playlists
             val nextPersisted = persistedCache.copy(playlists = updatedList)
-            // Persist first, then immediately update immutable StateFlow in-place!
             stateRepo.save(nextPersisted)
             persistedCache = nextPersisted
-            refreshCombinedLibrary(
-                updatedPlaylists = updatedList,
+            rebuildCombinedLibrary(
+                newPlaylists = updatedList,
                 message = "已导入「${parsed.name}」（${parsed.tracks.size} 首）"
             )
         }
@@ -670,7 +884,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (granted) {
             scanLocalLibrary(showFeedback = true)
         } else {
-            _uiState.update { it.copy(bannerMessage = "未授予音频读取权限，您仍可畅听内置臻选或导入外部歌单") }
+            _uiState.update { it.copy(bannerMessage = "未授予本地音频权限，您仍可连接电脑 Navidrome / WebDAV 曲库") }
         }
     }
 
@@ -690,30 +904,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 if (!scanGuard.isCurrent(token)) return@launch
 
-                val merged = TrackLibraryEngine.deduplicate(
-                    BuiltInCatalog.tracks + result.tracks + _uiState.value.importedTracks
-                )
                 val msg = when {
                     result.permissionMissing -> if (showFeedback) "请先授予本地音频访问权限" else null
                     showFeedback -> "扫描完成：共发现 ${result.tracks.size} 首本地曲目"
                     else -> null
                 }
 
-                _uiState.update { cur ->
-                    val refreshedSearch = if (cur.searchQuery.isBlank()) {
-                        merged
-                    } else {
-                        TrackLibraryEngine.search(merged, cur.searchQuery)
-                    }
-                    cur.copy(
-                        localTracks = result.tracks,
-                        allTracks = merged,
-                        allDiscoveredFolders = result.allDiscoveredFolders,
-                        searchResults = refreshedSearch,
-                        hasLocalPermission = !result.permissionMissing,
-                        bannerMessage = msg ?: cur.bannerMessage
-                    )
-                }
+                rebuildCombinedLibrary(
+                    newLocalTracks = result.tracks,
+                    newDiscoveredFolders = result.allDiscoveredFolders,
+                    newHasPermission = !result.permissionMissing,
+                    message = msg
+                )
             } catch (_: Throwable) {
                 if (scanGuard.isCurrent(token) && showFeedback) {
                     _uiState.update { it.copy(bannerMessage = "本地扫描遇到异常，请稍后重试") }
@@ -749,7 +951,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // ==================== Multi-Field Search (Cancellable + Sequence Guard) ====================
+    // ==================== Multi-Field Search ====================
 
     fun updateSearchQuery(query: String) {
         _uiState.update { it.copy(searchQuery = query) }
@@ -762,29 +964,28 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     TrackLibraryEngine.search(snapshot, query)
                 }
             },
-            onSuccess = { results ->
-                _uiState.update { it.copy(searchResults = results) }
-            },
-            onError = {
-                _uiState.update { it.copy(searchResults = snapshot) }
-            }
+            onSuccess = { results -> _uiState.update { it.copy(searchResults = results) } },
+            onError = { _uiState.update { it.copy(searchResults = snapshot) } }
         )
     }
 
-    // ==================== Lyrics ====================
+    // ==================== Lyrics (Custom -> Local/Embedded -> Navidrome/WebDAV) ====================
 
     private fun loadLyricsFor(track: Track) {
         lyricJob?.cancel()
         val token = lyricGuard.nextToken()
-        _uiState.update { it.copy(isLoadingLyrics = true) }
+        _uiState.update { it.copy(isLoadingLyrics = true, currentLyrics = ParsedLyrics()) }
 
         lyricJob = viewModelScope.launch {
             try {
-                val parsed = LocalMusicScanner.loadLyricsForTrack(
+                var parsed = LocalMusicScanner.loadLyricsForTrack(
                     context = app,
                     track = track,
                     customLyricsByTrackKey = persistedCache.customLyricsByTrackKey
                 )
+                if (parsed.isEmpty && track.isRemoteStream) {
+                    parsed = RemoteLibraryClient.fetchRemoteLyrics(track, _uiState.value.remoteServers)
+                }
                 if (lyricGuard.isCurrent(token)) {
                     _uiState.update { it.copy(currentLyrics = parsed) }
                 }
@@ -866,7 +1067,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshCacheStats() {
         viewModelScope.launch {
             val stats = AudioCacheHolder.computeCacheStats(app)
-            _uiState.update { it.copy(cacheStats = stats) }
+            val cachedKeys = withContext(Dispatchers.IO) {
+                AudioCacheHolder.findCachedTrackKeys(app, _uiState.value.allTracks)
+            }
+            _uiState.update { it.copy(cacheStats = stats, cachedTrackKeys = cachedKeys) }
         }
     }
 
@@ -878,6 +1082,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         cacheStats = updatedStats,
+                        cachedTrackKeys = emptySet(),
                         bannerMessage = "已清理音频与封面缓存"
                     )
                 }
@@ -891,13 +1096,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(bannerMessage = null) }
     }
 
-    // ==================== Internal Sync Helpers ====================
+    // ==================== Internal Helpers ====================
 
-    private fun refreshCombinedLibrary(updatedPlaylists: List<UserPlaylist>, message: String? = null) {
-        val imported = updatedPlaylists.flatMap { it.importedTracks }
-        val merged = TrackLibraryEngine.deduplicate(
-            BuiltInCatalog.tracks + _uiState.value.localTracks + imported
-        )
+    private suspend fun rebuildCombinedLibrary(
+        newLocalTracks: List<Track> = _uiState.value.localTracks,
+        newRemoteTracks: List<Track> = _uiState.value.remoteTracks,
+        newPlaylists: List<UserPlaylist> = _uiState.value.playlists,
+        newServers: List<RemoteServerConfig> = _uiState.value.remoteServers,
+        newDiscoveredFolders: List<String> = _uiState.value.allDiscoveredFolders,
+        newHasPermission: Boolean = _uiState.value.hasLocalPermission,
+        message: String? = null
+    ) {
+        val imported = newPlaylists.flatMap { it.importedTracks }
+        val merged = TrackLibraryEngine.deduplicate(newLocalTracks + newRemoteTracks + imported)
+        val albums = TrackLibraryEngine.groupAlbums(merged)
+        val artists = TrackLibraryEngine.groupArtists(merged)
+        val cachedKeys = withContext(Dispatchers.IO) {
+            AudioCacheHolder.findCachedTrackKeys(app, merged)
+        }
         _uiState.update { cur ->
             val refreshedSearch = if (cur.searchQuery.isBlank()) {
                 merged
@@ -905,17 +1121,32 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 TrackLibraryEngine.search(merged, cur.searchQuery)
             }
             cur.copy(
-                playlists = updatedPlaylists,
+                localTracks = newLocalTracks,
+                remoteTracks = newRemoteTracks,
                 importedTracks = imported,
                 allTracks = merged,
+                albums = albums,
+                artists = artists,
+                playlists = newPlaylists,
+                remoteServers = newServers,
+                allDiscoveredFolders = newDiscoveredFolders,
+                hasLocalPermission = newHasPermission,
                 searchResults = refreshedSearch,
+                cachedTrackKeys = cachedKeys,
                 bannerMessage = message ?: cur.bannerMessage
             )
         }
     }
 
+    private fun recordRecentTrack(track: Track) {
+        val updated = (listOf(track.stableKey) + _uiState.value.recentTrackKeys.filterNot { it == track.stableKey })
+            .take(30)
+        _uiState.update { it.copy(recentTrackKeys = updated) }
+    }
+
     private fun applyQueueChange(newQueue: QueueState, startPositionMs: Long, playWhenReady: Boolean) {
         val previousKey = _uiState.value.currentTrack?.stableKey
+        newQueue.currentTrack?.let { recordRecentTrack(it) }
         _uiState.update {
             it.copy(
                 queueState = newQueue,
@@ -963,6 +1194,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             MediaItem.Builder()
                 .setMediaId(track.stableKey)
                 .setUri(Uri.parse(track.uri))
+                .setCustomCacheKey(track.uri)
                 .setMediaMetadata(metadata)
                 .build()
         }
@@ -990,7 +1222,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             currentTrackKey = state.currentTrack?.stableKey,
             lastPositionMs = state.positionMs,
             playbackMode = state.queueState.mode,
-            playbackSpeed = state.playbackSpeed
+            playbackSpeed = state.playbackSpeed,
+            recentTrackKeys = state.recentTrackKeys
         )
         persistedCache = snapshot
         viewModelScope.launch {
@@ -1001,9 +1234,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val controllerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _uiState.update { it.copy(isPlaying = isPlaying) }
-            if (!isPlaying) {
-                persistPlaybackContextAsync()
-            }
+            if (!isPlaying) persistPlaybackContextAsync()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -1026,6 +1257,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val queueIdx = current.tracks.indexOfFirst { it.stableKey == targetKey }
             if (queueIdx >= 0 && queueIdx != current.currentIndex) {
                 val updated = queueEngine.playAt(current, queueIdx)
+                updated.currentTrack?.let { recordRecentTrack(it) }
                 _uiState.update {
                     it.copy(
                         queueState = updated,
@@ -1065,7 +1297,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
             val (title, detail) = when (category) {
                 PlaybackErrorCategory.NETWORK_OR_MISSING ->
-                    "音频源不可达或文件已移除" to "请检查网络连接、源地址有效性，或确认本地文件未被删除（${error.errorCodeName}）"
+                    "音频源不可达或文件已移除" to "请检查电脑服务器连接（如 Tailscale 是否已开启）或本地文件状态（${error.errorCodeName}）"
                 PlaybackErrorCategory.DECODE_OR_FORMAT ->
                     "音频格式解码失败" to "当前轨道编码不受系统解码器支持或文件受损（${error.errorCodeName}）"
                 PlaybackErrorCategory.UNKNOWN ->

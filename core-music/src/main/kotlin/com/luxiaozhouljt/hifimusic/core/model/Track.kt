@@ -6,11 +6,39 @@ import java.util.Locale
 
 @Serializable
 enum class TrackSourceType {
-    BUILT_IN_OFFLINE,
-    BUILT_IN_STREAM,
     LOCAL_MEDIA_STORE,
+    NAVIDROME_SUBSONIC,
+    WEBDAV,
     EXTERNAL_STREAM
 }
+
+@Serializable
+enum class RemoteServerType {
+    NAVIDROME_SUBSONIC,
+    WEBDAV
+}
+
+@Serializable
+enum class CellularBitratePolicy(val bitrateKbps: Int, val label: String) {
+    RAW_LOSSLESS(0, "原码无损"),
+    HIGH_320(320, "320 kbps"),
+    BALANCED_192(192, "192 kbps"),
+    SAVER_128(128, "128 kbps")
+}
+
+@Serializable
+data class RemoteServerConfig(
+    val id: String,
+    val name: String,
+    val type: RemoteServerType,
+    val baseUrl: String,
+    val username: String = "",
+    val password: String = "",
+    val rootPath: String = "/",
+    val wifiRawLossless: Boolean = true,
+    val cellularPolicy: CellularBitratePolicy = CellularBitratePolicy.BALANCED_192,
+    val enabled: Boolean = true
+)
 
 @Serializable
 enum class AudioQualityTier(val priority: Int) {
@@ -36,11 +64,13 @@ object AudioQualityResolver {
         uri: String,
         sampleRateHz: Int = 0,
         bitDepth: Int = 0,
-        bitrateKbps: Int = 0
+        bitrateKbps: Int = 0,
+        explicitSuffix: String? = null
     ): AudioQualityInfo {
-        val ext = uri.substringBefore('?').substringBefore('#')
-            .substringAfterLast('.', "")
-            .lowercase(Locale.ROOT)
+        val ext = explicitSuffix?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+            ?: uri.substringBefore('?').substringBefore('#')
+                .substringAfterLast('.', "")
+                .lowercase(Locale.ROOT)
         val mime = mimeType.orEmpty().lowercase(Locale.ROOT)
 
         val format = when {
@@ -108,17 +138,22 @@ data class Track(
     val artworkUri: String? = null,
     val sourceType: TrackSourceType = TrackSourceType.LOCAL_MEDIA_STORE,
     val mimeType: String? = null,
+    val fileSuffix: String? = null,
     val sampleRateHz: Int = 0,
     val bitDepth: Int = 0,
     val bitrateKbps: Int = 0,
     val folderName: String = "",
     val embeddedLyrics: String? = null,
+    val sidecarLyricUri: String? = null,
     val mediaStoreId: Long? = null,
-    val licenseNote: String = ""
+    val remoteServerId: String? = null,
+    val remoteSongId: String? = null,
+    val remoteAlbumId: String? = null,
+    val trackNumber: Int = 0,
+    val year: Int = 0
 ) {
     /**
-     * Composite stable key safe for Compose LazyColumn/LazyRow keys.
-     * Never relies solely on a potentially duplicate external or MediaStore field.
+     * Composite stable key safe for Compose LazyColumn / LazyVerticalGrid keys.
      */
     val stableKey: String
         get() = "${sourceType.name}:${id}:${shortHash(uri)}"
@@ -129,16 +164,22 @@ data class Track(
             uri = uri,
             sampleRateHz = sampleRateHz,
             bitDepth = bitDepth,
-            bitrateKbps = bitrateKbps
+            bitrateKbps = bitrateKbps,
+            explicitSuffix = fileSuffix
         )
 
     val sourceLabel: String
         get() = when (sourceType) {
-            TrackSourceType.BUILT_IN_OFFLINE -> "内置离线"
-            TrackSourceType.BUILT_IN_STREAM -> "内置臻选"
             TrackSourceType.LOCAL_MEDIA_STORE -> "本地音乐"
+            TrackSourceType.NAVIDROME_SUBSONIC -> "Navidrome"
+            TrackSourceType.WEBDAV -> "WebDAV"
             TrackSourceType.EXTERNAL_STREAM -> "外部歌单"
         }
+
+    val isRemoteStream: Boolean
+        get() = sourceType == TrackSourceType.NAVIDROME_SUBSONIC ||
+            sourceType == TrackSourceType.WEBDAV ||
+            sourceType == TrackSourceType.EXTERNAL_STREAM
 
     companion object {
         fun shortHash(input: String): String {
@@ -204,3 +245,21 @@ data class ParsedLyrics(
 ) {
     val isEmpty: Boolean get() = lines.isEmpty()
 }
+
+data class AlbumGroup(
+    val key: String,
+    val name: String,
+    val artist: String,
+    val artworkUri: String?,
+    val year: Int,
+    val tracks: List<Track>,
+    val sourceLabel: String
+)
+
+data class ArtistGroup(
+    val key: String,
+    val name: String,
+    val artworkUri: String?,
+    val tracks: List<Track>,
+    val albumCount: Int
+)

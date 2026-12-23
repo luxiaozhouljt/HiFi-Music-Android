@@ -1,0 +1,141 @@
+package com.luxiaozhouljt.hifimusic.core.remote
+
+import com.luxiaozhouljt.hifimusic.core.model.AudioQualityTier
+import com.luxiaozhouljt.hifimusic.core.model.CellularBitratePolicy
+import com.luxiaozhouljt.hifimusic.core.model.RemoteServerConfig
+import com.luxiaozhouljt.hifimusic.core.model.RemoteServerType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SubsonicProtocolTest {
+
+    private val server = RemoteServerConfig(
+        id = "srv1",
+        name = "Home PC Navidrome",
+        type = RemoteServerType.NAVIDROME_SUBSONIC,
+        baseUrl = "http://100.64.0.8:4533/",
+        username = "musicfan",
+        password = "secret",
+        wifiRawLossless = true,
+        cellularPolicy = CellularBitratePolicy.BALANCED_192
+    )
+
+    @Test
+    fun `builds valid salted MD5 auth token and adaptive Wi-Fi vs cellular stream URLs`() {
+        val expectedToken = SubsonicProtocol.md5Hex("secret" + "abc123")
+        val wifiUrl = SubsonicProtocol.buildStreamUrl(server, songId = "song-99", isOnWifi = true, saltOverride = "abc123")
+        assertTrue(wifiUrl.startsWith("http://100.64.0.8:4533/rest/stream.view?"))
+        assertTrue(wifiUrl.contains("u=musicfan"))
+        assertTrue(wifiUrl.contains("t=$expectedToken"))
+        assertTrue(wifiUrl.contains("s=abc123"))
+        assertTrue(wifiUrl.contains("format=raw"))
+        assertFalse(wifiUrl.contains("maxBitRate="))
+
+        val cellUrl = SubsonicProtocol.buildStreamUrl(server, songId = "song-99", isOnWifi = false, saltOverride = "abc123")
+        assertTrue(cellUrl.contains("format=mp3"))
+        assertTrue(cellUrl.contains("maxBitRate=192"))
+    }
+
+    @Test
+    fun `parses ping ok and error responses`() {
+        val okJson = """{"subsonic-response":{"status":"ok","version":"1.16.1","type":"navidrome","serverVersion":"0.55.0","openSubsonic":true}}"""
+        val ok = SubsonicProtocol.parsePing(okJson)
+        assertTrue(ok.ok)
+        assertEquals("navidrome", ok.serverType)
+        assertTrue(ok.openSubsonic)
+
+        val errJson = """{"subsonic-response":{"status":"failed","error":{"code":40,"message":"Wrong username or password"}}}"""
+        val fail = SubsonicProtocol.parsePing(errJson)
+        assertFalse(fail.ok)
+        assertEquals("Wrong username or password", fail.errorMessage)
+    }
+
+    @Test
+    fun `parses album tracks with truthful lossless and lossy audio quality badges`() {
+        val albumJson = """
+            {
+              "subsonic-response": {
+                "status": "ok",
+                "album": {
+                  "id": "al-1",
+                  "name": "Midnight Jazz",
+                  "coverArt": "al-1",
+                  "song": [
+                    {
+                      "id": "s1",
+                      "title": "Blue Velvet",
+                      "artist": "Miles Trio",
+                      "album": "Midnight Jazz",
+                      "duration": 245,
+                      "suffix": "flac",
+                      "contentType": "audio/flac",
+                      "bitRate": 1411,
+                      "samplingRate": 96000,
+                      "bitDepth": 24,
+                      "track": 1,
+                      "year": 2024
+                    },
+                    {
+                      "id": "s2",
+                      "title": "Rainy Street",
+                      "artist": "Miles Trio",
+                      "album": "Midnight Jazz",
+                      "duration": 198,
+                      "suffix": "mp3",
+                      "contentType": "audio/mpeg",
+                      "bitRate": 192,
+                      "samplingRate": 44100,
+                      "track": 2
+                    }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        val tracks = SubsonicProtocol.parseAlbumTracks(albumJson, server, isOnWifi = true, saltOverride = "fixed")
+        assertEquals(2, tracks.size)
+        assertEquals(AudioQualityTier.HI_RES, tracks[0].qualityInfo.tier)
+        assertEquals("Hi-Res", tracks[0].qualityInfo.badgeText)
+        assertEquals(245_000L, tracks[0].durationMs)
+        assertTrue(tracks[0].artworkUri!!.contains("getCoverArt.view"))
+
+        assertEquals(AudioQualityTier.STANDARD_LOSSY, tracks[1].qualityInfo.tier)
+        assertEquals("MP3 · 192k", tracks[1].qualityInfo.badgeText)
+    }
+
+    @Test
+    fun `parses OpenSubsonic structured synced lyrics with bilingual timestamp merging`() {
+        val lyricsJson = """
+            {
+              "subsonic-response": {
+                "status": "ok",
+                "lyricsList": {
+                  "structuredLyrics": [
+                    {
+                      "displayTitle": "Blue Velvet",
+                      "displayArtist": "Miles Trio",
+                      "synced": true,
+                      "offset": 0,
+                      "line": [
+                        {"start": 5000, "value": "Soft rain falls on obsidian streets"},
+                        {"start": 5000, "value": "细雨落在曜石色的街道上"},
+                        {"start": 12500, "value": "A warm saxophone echoes in the dark"}
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        val parsed = SubsonicProtocol.parseLyricsResponse(lyricsJson)
+        assertEquals(2, parsed.lines.size)
+        assertEquals(5_000L, parsed.lines[0].timeMs)
+        assertEquals("Soft rain falls on obsidian streets", parsed.lines[0].primaryText)
+        assertEquals("细雨落在曜石色的街道上", parsed.lines[0].secondaryText)
+        assertEquals(12_500L, parsed.lines[1].timeMs)
+    }
+}

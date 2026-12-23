@@ -4,30 +4,43 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 object VinylColors {
-    val ObsidianBg = Color(0xFF090B10)
-    val SlateCard = Color(0xFF11151F)
-    val ElevatedCard = Color(0xFF171D2B)
-    val SurfaceHighlight = Color(0xFF1E2638)
-    val HairlineBorder = Color(0xFF232B3D)
+    val ObsidianBg = Color(0xFF07090E)
+    val SlateCard = Color(0xFF10141F)
+    val GlassCard = Color(0xCC131826)
+    val ElevatedCard = Color(0xFF181F2F)
+    val SurfaceHighlight = Color(0xFF212A3E)
+    val HairlineBorder = Color(0xFF263046)
+    val GlassRimLight = Color(0x38F6D286)
 
     val AmberGold = Color(0xFFE5A93B)
-    val ChampagneGold = Color(0xFFF3C86F)
-    val AmberContainer = Color(0xFF2D2312)
+    val ChampagneGold = Color(0xFFF6D286)
+    val WarmCopper = Color(0xFFC57B2E)
+    val AmberContainer = Color(0xFF2F2310)
 
-    val MistText = Color(0xFFF2F4F8)
-    val MutedSlateText = Color(0xFF9AA4B5)
-    val DimText = Color(0xFF677185)
+    val MistText = Color(0xFFF4F6FA)
+    val MutedSlateText = Color(0xFF9BA5B8)
+    val DimText = Color(0xFF677288)
 
     val HiResGold = Color(0xFFE5A93B)
-    val LosslessEmerald = Color(0xFF3CC28E)
-    val ErrorCrimson = Color(0xFFE05D6F)
-    val ErrorContainer = Color(0xFF2C141A)
+    val LosslessEmerald = Color(0xFF39C992)
+    val OnlineGreen = Color(0xFF34D399)
+    val ErrorCrimson = Color(0xFFE55D71)
+    val ErrorContainer = Color(0xFF2D131A)
+
+    val GlassBorderBrush = Brush.linearGradient(
+        colors = listOf(
+            Color(0x40F6D286),
+            Color(0x18FFFFFF),
+            Color(0x0DFFFFFF)
+        )
+    )
 }
 
 private val VinylDarkColorScheme = darkColorScheme(
@@ -60,21 +73,21 @@ private val VinylDarkColorScheme = darkColorScheme(
 
 private val VinylTypography = Typography(
     headlineMedium = TextStyle(
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
         fontSize = 24.sp,
         lineHeight = 30.sp,
-        letterSpacing = (-0.3).sp
+        letterSpacing = (-0.4).sp
     ),
     titleLarge = TextStyle(
         fontWeight = FontWeight.SemiBold,
-        fontSize = 19.sp,
-        lineHeight = 25.sp,
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
         letterSpacing = (-0.2).sp
     ),
     titleMedium = TextStyle(
         fontWeight = FontWeight.Medium,
-        fontSize = 16.sp,
-        lineHeight = 22.sp
+        fontSize = 15.sp,
+        lineHeight = 21.sp
     ),
     bodyLarge = TextStyle(
         fontWeight = FontWeight.Normal,
@@ -90,13 +103,13 @@ private val VinylTypography = Typography(
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 14.sp,
-        letterSpacing = 0.3.sp
+        letterSpacing = 0.25.sp
     ),
     labelSmall = TextStyle(
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 10.sp,
         lineHeight = 12.sp,
-        letterSpacing = 0.4.sp
+        letterSpacing = 0.35.sp
     )
 )
 

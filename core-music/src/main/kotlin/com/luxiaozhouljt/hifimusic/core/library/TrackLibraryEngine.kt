@@ -1,5 +1,7 @@
 package com.luxiaozhouljt.hifimusic.core.library
 
+import com.luxiaozhouljt.hifimusic.core.model.AlbumGroup
+import com.luxiaozhouljt.hifimusic.core.model.ArtistGroup
 import com.luxiaozhouljt.hifimusic.core.model.Track
 import com.luxiaozhouljt.hifimusic.core.model.TrackSourceType
 import kotlinx.coroutines.CancellationException
@@ -137,6 +139,49 @@ object TrackLibraryEngine {
 
     private fun normalizeText(value: String): String =
         value.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+
+    fun groupAlbums(tracks: List<Track>): List<AlbumGroup> {
+        if (tracks.isEmpty()) return emptyList()
+        return tracks.groupBy { track ->
+            val albumKey = normalizeText(track.album.ifBlank { "未知专辑" })
+            val serverKey = track.remoteServerId ?: track.sourceType.name
+            "$serverKey|$albumKey"
+        }.map { (key, list) ->
+            val sorted = list.sortedWith(
+                compareBy<Track> { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }
+                    .thenBy { it.title.lowercase(Locale.ROOT) }
+            )
+            val rep = sorted.first()
+            AlbumGroup(
+                key = "alb_${Track.shortHash(key)}",
+                name = rep.album.ifBlank { "未知专辑" },
+                artist = rep.artist.ifBlank { "未知艺术家" },
+                artworkUri = sorted.firstNotNullOfOrNull { it.artworkUri },
+                year = sorted.maxOfOrNull { it.year } ?: 0,
+                tracks = sorted,
+                sourceLabel = rep.sourceLabel
+            )
+        }.sortedWith(
+            compareByDescending<AlbumGroup> { it.artworkUri != null }
+                .thenBy { it.name.lowercase(Locale.ROOT) }
+        )
+    }
+
+    fun groupArtists(tracks: List<Track>): List<ArtistGroup> {
+        if (tracks.isEmpty()) return emptyList()
+        return tracks.groupBy { normalizeText(it.artist.ifBlank { "未知艺术家" }) }
+            .map { (key, list) ->
+                val rep = list.first()
+                ArtistGroup(
+                    key = "art_${Track.shortHash(key)}",
+                    name = rep.artist.ifBlank { "未知艺术家" },
+                    artworkUri = list.firstNotNullOfOrNull { it.artworkUri },
+                    tracks = list,
+                    albumCount = list.map { normalizeText(it.album) }.toSet().size
+                )
+            }
+            .sortedByDescending { it.tracks.size }
+    }
 
     private data class ScoredTrack(val track: Track, val score: Int)
 }

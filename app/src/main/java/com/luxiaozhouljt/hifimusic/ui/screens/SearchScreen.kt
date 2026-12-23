@@ -36,7 +36,7 @@ import com.luxiaozhouljt.hifimusic.ui.components.TrackRowItem
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
 import com.luxiaozhouljt.hifimusic.viewmodel.MusicUiState
 
-private val QuickFilterTokens = listOf("Hi-Res", "FLAC", "MP3", "WAV", "Bach", "Grieg", "Mozart", "本地音乐")
+private val QuickFilterTokens = listOf("Hi-Res", "FLAC", "WAV", "320kbps", "MP3", "Navidrome", "WebDAV", "本地音乐")
 
 @Composable
 fun SearchScreen(
@@ -45,7 +45,8 @@ fun SearchScreen(
     onPlayTracks: (List<Track>, Int) -> Unit,
     onEnqueueNext: (Track) -> Unit,
     onToggleFavorite: (Track) -> Unit,
-    onAddToPlaylist: (Track) -> Unit
+    onAddToPlaylist: (Track) -> Unit,
+    onCacheTracksOffline: (String, List<Track>) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -54,7 +55,7 @@ fun SearchScreen(
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Text(
-                text = "搜索曲库",
+                text = "全库检索",
                 style = MaterialTheme.typography.headlineMedium,
                 color = VinylColors.MistText
             )
@@ -65,7 +66,7 @@ fun SearchScreen(
                 singleLine = true,
                 placeholder = {
                     Text(
-                        text = "歌名、歌手、专辑、音质 (FLAC/Hi-Res) 或目录",
+                        text = "歌名、歌手、专辑、音质 (FLAC/Hi-Res) 或来源",
                         color = VinylColors.DimText,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -80,7 +81,7 @@ fun SearchScreen(
                         }
                     }
                 },
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = VinylColors.SlateCard,
                     unfocusedContainerColor = VinylColors.SlateCard,
@@ -136,7 +137,11 @@ fun SearchScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "没有匹配「${uiState.searchQuery}」的音轨",
+                    text = if (uiState.allTracks.isEmpty()) {
+                        "曲库为空，请先扫描本地音乐或连接电脑曲库"
+                    } else {
+                        "没有匹配「${uiState.searchQuery}」的音轨"
+                    },
                     style = MaterialTheme.typography.bodyLarge,
                     color = VinylColors.MutedSlateText
                 )
@@ -164,10 +169,12 @@ fun SearchScreen(
                         isCurrentTrack = uiState.currentTrack?.stableKey == track.stableKey,
                         isPlaying = uiState.isPlaying,
                         isFavorite = track.stableKey in uiState.favoriteKeys,
+                        isCachedOffline = track.stableKey in uiState.cachedTrackKeys,
                         onClick = { onPlayTracks(results, idx) },
                         onEnqueueNext = { onEnqueueNext(track) },
                         onToggleFavorite = { onToggleFavorite(track) },
-                        onAddToPlaylist = { onAddToPlaylist(track) }
+                        onAddToPlaylist = { onAddToPlaylist(track) },
+                        onCacheOffline = { onCacheTracksOffline(track.title, listOf(track)) }
                     )
                 }
             }

@@ -20,7 +20,7 @@ class PlaybackQueueEngineTest {
             album = "Album",
             uri = "https://example.org/track_$i.mp3",
             durationMs = 180_000L,
-            sourceType = TrackSourceType.BUILT_IN_STREAM
+            sourceType = TrackSourceType.NAVIDROME_SUBSONIC
         )
     }
 

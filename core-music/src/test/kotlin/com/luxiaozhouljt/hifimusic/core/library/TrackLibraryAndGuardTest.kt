@@ -50,7 +50,7 @@ class TrackLibraryAndGuardTest {
             durationMs = 229_000L,
             mimeType = "audio/mpeg",
             bitrateKbps = 191,
-            sourceType = TrackSourceType.BUILT_IN_STREAM
+            sourceType = TrackSourceType.NAVIDROME_SUBSONIC
         )
         val flacCopy = Track(
             id = "dup",
@@ -63,7 +63,7 @@ class TrackLibraryAndGuardTest {
             sampleRateHz = 48000,
             bitDepth = 24,
             bitrateKbps = 1373,
-            sourceType = TrackSourceType.BUILT_IN_STREAM
+            sourceType = TrackSourceType.NAVIDROME_SUBSONIC
         )
         val distinctSameId = Track(
             id = "dup",
@@ -75,7 +75,7 @@ class TrackLibraryAndGuardTest {
             mimeType = "audio/flac",
             sampleRateHz = 44100,
             bitDepth = 24,
-            sourceType = TrackSourceType.BUILT_IN_STREAM
+            sourceType = TrackSourceType.NAVIDROME_SUBSONIC
         )
 
         val deduped = TrackLibraryEngine.deduplicate(listOf(mp3Copy, flacCopy, distinctSameId))
@@ -101,14 +101,14 @@ class TrackLibraryAndGuardTest {
             uri = "content://media/3", durationMs = 310_000L,
             sourceType = TrackSourceType.LOCAL_MEDIA_STORE, folderName = "Music"
         )
-        val builtIn = Track(
+        val remoteTrack = Track(
             id = "b1", title = "Prelude", artist = "VinylHiFi", album = "Session",
-            uri = "android.resource://app/raw/prelude", durationMs = 12_000L,
-            sourceType = TrackSourceType.BUILT_IN_OFFLINE, folderName = "BuiltIn"
+            uri = "http://100.64.0.8:4533/rest/stream.view?id=1", durationMs = 12_000L,
+            sourceType = TrackSourceType.NAVIDROME_SUBSONIC, folderName = "Navidrome"
         )
 
         val filtered = TrackLibraryEngine.filterLocalTracks(
-            tracks = listOf(shortLocal, excludedLocal, validLocal, builtIn),
+            tracks = listOf(shortLocal, excludedLocal, validLocal, remoteTrack),
             minDurationMs = 15_000L,
             excludedFolders = setOf("recordings")
         )
@@ -122,13 +122,13 @@ class TrackLibraryAndGuardTest {
                 id = "1", title = "Goldberg Variations Aria", artist = "Johann Sebastian Bach",
                 album = "Keyboard Works", uri = "https://a/1.flac",
                 mimeType = "audio/flac", sampleRateHz = 44100, bitDepth = 24,
-                folderName = "Classical", sourceType = TrackSourceType.BUILT_IN_STREAM
+                folderName = "Classical", sourceType = TrackSourceType.NAVIDROME_SUBSONIC
             ),
             Track(
                 id = "2", title = "Marriage of Figaro", artist = "Wolfgang Amadeus Mozart",
                 album = "Overtures", uri = "https://a/2.mp3",
                 mimeType = "audio/mpeg", bitrateKbps = 201,
-                folderName = "Opera", sourceType = TrackSourceType.BUILT_IN_STREAM
+                folderName = "Opera", sourceType = TrackSourceType.WEBDAV
             )
         )
 
