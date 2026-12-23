@@ -41,8 +41,8 @@ android {
         applicationId = "com.luxiaozhouljt.hifimusic"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "3.0.1"
+        versionCode = 5
+        versionName = "3.0.2"
 
         vectorDrawables {
             useSupportLibrary = true

@@ -1,5 +1,6 @@
 package com.luxiaozhouljt.hifimusic.player
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -37,7 +38,8 @@ import kotlinx.coroutines.launch
 class VinylPlaybackService : MediaSessionService() {
 
     companion object {
-        const val PLAYBACK_CHANNEL_ID = "xingxian_playback_channel"
+        private const val LEGACY_CHANNEL_ID = "xingxian_playback_channel"
+        const val PLAYBACK_CHANNEL_ID = "xingxian_media_controls_v2"
     }
 
     private var mediaSession: MediaSession? = null
@@ -57,6 +59,11 @@ class VinylPlaybackService : MediaSessionService() {
                 setSmallIcon(R.drawable.ic_notification_music)
             }
         setMediaNotificationProvider(notificationProvider)
+        setListener(object : MediaSessionService.Listener {
+            override fun onForegroundServiceStartNotAllowedException() {
+                // Prevent crash when Android 14+ restricts background foreground-service start
+            }
+        })
 
         val spectrumProcessor = AudioSpectrumProcessor { telemetry ->
             PlaybackServiceBridge.updateAudioTelemetry(telemetry)
@@ -109,21 +116,23 @@ class VinylPlaybackService : MediaSessionService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        mediaSession = MediaSession.Builder(this, player)
+        val session = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivityPendingIntent)
             .setBitmapLoader(CacheBitmapLoader(CoilBitmapLoader(applicationContext, serviceScope)))
             .build()
+        mediaSession = session
+        addSession(session)
 
         PlaybackServiceBridge.onSleepTimerCommand = { mode, minutes ->
             configureSleepTimer(mode, minutes)
         }
         PlaybackServiceBridge.onRefreshNotification = {
             serviceScope.launch {
-                val session = mediaSession ?: return@launch
+                val activeSession = mediaSession ?: return@launch
                 val p = exoPlayer ?: return@launch
                 if (p.mediaItemCount > 0) {
                     runCatching {
-                        onUpdateNotification(session, p.playWhenReady || p.isPlaying)
+                        onUpdateNotification(activeSession, p.playWhenReady || p.isPlaying)
                     }
                 }
             }
@@ -133,14 +142,19 @@ class VinylPlaybackService : MediaSessionService() {
     private fun ensurePlaybackNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(NotificationManager::class.java) ?: return
+            // Clean up earlier IMPORTANCE_LOW channel that MIUI/HyperOS folds as unimportant
+            runCatching { nm.deleteNotificationChannel(LEGACY_CHANNEL_ID) }
             if (nm.getNotificationChannel(PLAYBACK_CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
                     PLAYBACK_CHANNEL_ID,
                     getString(R.string.notification_channel_playback),
-                    NotificationManager.IMPORTANCE_LOW
+                    NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
+                    description = getString(R.string.notification_channel_playback)
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                     setShowBadge(false)
                     enableVibration(false)
+                    enableLights(false)
                     setSound(null, null)
                 }
                 nm.createNotificationChannel(channel)
@@ -220,7 +234,11 @@ class VinylPlaybackService : MediaSessionService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (!isPlaying) {
+            if (isPlaying) {
+                mediaSession?.let { session ->
+                    runCatching { onUpdateNotification(session, true) }
+                }
+            } else {
                 PlaybackServiceBridge.updateAudioTelemetry(AudioTelemetry.SILENT)
             }
         }

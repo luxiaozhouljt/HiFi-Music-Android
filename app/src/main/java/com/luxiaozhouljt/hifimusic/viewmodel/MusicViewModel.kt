@@ -568,6 +568,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 controller.play()
+                PlaybackServiceBridge.requestNotificationRefresh()
             }
         }
     }
@@ -1213,6 +1214,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             controller.setMediaItems(mediaItems, targetIndex, startPositionMs.coerceAtLeast(0L))
             controller.prepare()
             controller.playWhenReady = playWhenReady
+            if (playWhenReady) {
+                PlaybackServiceBridge.requestNotificationRefresh()
+            }
         } finally {
             isInternalMediaSync = false
         }

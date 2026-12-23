@@ -15,9 +15,13 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
-# AndroidX Media3
+# AndroidX Media3 & Notification Support
 -keep class androidx.media3.** { *; }
+-keep class androidx.media.** { *; }
+-keep class android.support.v4.media.** { *; }
+-keep public class com.luxiaozhouljt.hifimusic.player.VinylPlaybackService { *; }
 -dontwarn androidx.media3.**
+-dontwarn androidx.media.**
 
 # Android AudioFX Equalizer
 -keep class android.media.audiofx.** { *; }

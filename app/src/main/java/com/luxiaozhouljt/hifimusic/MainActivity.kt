@@ -398,6 +398,8 @@ private fun XingXianApp(
                         onOpenFavorites = { openSubPage(SubPage.FAVORITES) },
                         onOpenRecents = { openSubPage(SubPage.RECENTS) },
                         onOpenOfflineCached = { openSubPage(SubPage.OFFLINE_CACHED) },
+                        onOpenAlbum = { selectedAlbumKey = it.key },
+                        onPlayTracks = viewModel::playTracks,
                         onOpenPlaylist = { pl ->
                             activePlaylistId = pl.id
                             openSubPage(SubPage.PLAYLIST_DETAIL)
@@ -649,9 +651,17 @@ private fun XingXianApp(
 private fun hasNotificationPermission(context: Context): Boolean {
     val systemEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
     if (!systemEnabled) return false
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-    } else {
-        true
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            return false
+        }
     }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val nm = context.getSystemService(android.app.NotificationManager::class.java)
+        val ch = nm?.getNotificationChannel(com.luxiaozhouljt.hifimusic.player.VinylPlaybackService.PLAYBACK_CHANNEL_ID)
+        if (ch != null && ch.importance == android.app.NotificationManager.IMPORTANCE_NONE) {
+            return false
+        }
+    }
+    return true
 }
