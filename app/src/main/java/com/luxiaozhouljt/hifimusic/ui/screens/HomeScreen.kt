@@ -297,7 +297,10 @@ fun HomeScreen(
                         color = VinylColors.MistText
                     )
                     Spacer(modifier = Modifier.height(22.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Button(
                             onClick = onGoScanLocal,
                             colors = ButtonDefaults.buttonColors(
@@ -305,23 +308,22 @@ fun HomeScreen(
                                 contentColor = VinylColors.ObsidianBg
                             ),
                             shape = RoundedCornerShape(22.dp),
-                            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)
+                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 0.dp),
+                            modifier = Modifier.height(44.dp)
                         ) {
                             Text("扫描本地", fontWeight = FontWeight.SemiBold)
                         }
-                        Surface(
+                        Button(
+                            onClick = onGoRemoteServers,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = VinylColors.ElevatedCard,
+                                contentColor = VinylColors.MistText
+                            ),
                             shape = RoundedCornerShape(22.dp),
-                            color = VinylColors.ElevatedCard,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(22.dp))
-                                .clickable(onClick = onGoRemoteServers)
+                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 0.dp),
+                            modifier = Modifier.height(44.dp)
                         ) {
-                            Text(
-                                text = "远程曲库",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                color = VinylColors.MistText,
-                                modifier = Modifier.padding(horizontal = 22.dp, vertical = 11.dp)
-                            )
+                            Text("远程曲库", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

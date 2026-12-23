@@ -509,7 +509,7 @@ fun MineScreen(
             }
         }
 
-        // 4. Playlists Section (artwork-backed cards + clean overflow menu)
+        // 4. Playlists Section (header pills only appear once playlists exist; empty state uses the two cards below)
         item(key = "mine_playlists_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -522,36 +522,38 @@ fun MineScreen(
                     color = VinylColors.MistText,
                     modifier = Modifier.weight(1f)
                 )
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = VinylColors.SlateCard,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable(onClick = onOpenImportDialog)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                if (uiState.playlists.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = VinylColors.SlateCard,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(onClick = onOpenImportDialog)
                     ) {
-                        Icon(Icons.Rounded.FileOpen, contentDescription = null, tint = VinylColors.MutedSlateText, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("导入", style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.FileOpen, contentDescription = null, tint = VinylColors.MutedSlateText, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("导入", style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText)
+                        }
                     }
-                }
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = VinylColors.AmberContainer,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { showCreateDialog = true }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = VinylColors.AmberContainer,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { showCreateDialog = true }
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, tint = VinylColors.AmberGold, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text("新建", style = MaterialTheme.typography.labelMedium, color = VinylColors.ChampagneGold)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, tint = VinylColors.AmberGold, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("新建", style = MaterialTheme.typography.labelMedium, color = VinylColors.ChampagneGold)
+                        }
                     }
                 }
             }
@@ -761,20 +763,12 @@ fun MineScreen(
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "设置",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = VinylColors.MistText
-                        )
-                        Text(
-                            text = "远程曲库 · 扫描 · 音效 · 通知 · 关于",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = VinylColors.DimText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Text(
+                        text = "设置",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = VinylColors.MistText,
+                        modifier = Modifier.weight(1f)
+                    )
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                         contentDescription = null,

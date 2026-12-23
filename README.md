@@ -1,4 +1,4 @@
-# 星弦 (`HiFi-Music-Android`) v3.0.2
+# 星弦 (`HiFi-Music-Android`) v3.0.3
 
 一款免费、无广告、纯净极简暗黑 Hi-Fi 风格的 Android 原生音乐播放器。原生支持 **本机无损曲库** 与 **电脑远程曲库直连（Navidrome / OpenSubsonic & WebDAV）**，支持 Wi-Fi 原码无损直出、移动网络自适应码率转码与整张专辑离线缓存。
 
@@ -62,6 +62,6 @@ HiFi-Music-Android/
 
 ## 四、真机安装与开源协议
 
-1. 从 GitHub Releases 下载已签名的 `XingXian-3.0.2-release.apk` 与 `.sha256` 校验文件；
+1. 从 GitHub Releases 下载已签名的 `XingXian-3.0.3-release.apk` 与 `.sha256` 校验文件；
 2. 核验 SHA-256 一致后直接安装至 Android 8.0+（API 26+）真机（已含 v1/v2/v3 签名，支持配置仓库 Secrets 固定正式 Keystore）；
 3. 本项目基于 [MIT License](LICENSE) 开源。
