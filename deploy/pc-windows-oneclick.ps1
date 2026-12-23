@@ -1,21 +1,6 @@
-﻿<#
-.SYNOPSIS
-    星弦 (XingXian) — Windows 音乐电脑一键部署脚本 (Navidrome + frpc)
-.DESCRIPTION
-    在存有本地音乐文件夹的 Windows 电脑上，一键下载配置 Navidrome 音乐服务器与 frpc 加密转发客户端，
-    以无 BOM UTF-8 写入 TOML 配置，原生后台静默启动并可选注册开机自启，自动验证端口健康并打印排障日志。
-#>
-param(
-    [string]$MusicFolder = "",
-    [string]$VpsHost = "",
-    [string]$Token = "",
-    [int]$VpsPort = 7000,
-    [int]$RemoteMusicPort = 4533,
-    [int]$LocalNavidromePort = 4533,
-    [string]$InstallDir = "",
-    [string]$MirrorPrefix = "",
-    [switch]$SkipAutoStart
-)
+﻿# 星弦 (XingXian) — Windows 音乐电脑一键部署脚本 (Navidrome + frpc)
+# 用法 1（远程一键）：irm 'https://.../pc-windows-oneclick.ps1' | iex; Install-XingXianPC -VpsHost 'IP' -Token '密钥'
+# 用法 2（本地运行）：powershell -ExecutionPolicy Bypass -File .\pc-windows-oneclick.ps1
 
 function Write-Utf8NoBom {
     param([string]$Path, [string]$Content)
@@ -41,7 +26,7 @@ function Install-XingXianPC {
     $FrpVersion = "0.72.1"
 
     Write-Host "============================================================" -ForegroundColor Cyan
-    Write-Host "  星弦 Windows 音乐电脑一键部署 (Navidrome + FRP)" -ForegroundColor Cyan
+    Write-Host "  XingXian Windows Music Server Installer (Navidrome + FRP)" -ForegroundColor Cyan
     Write-Host "============================================================" -ForegroundColor Cyan
 
     if (-not $InstallDir) {
@@ -75,7 +60,6 @@ function Install-XingXianPC {
     $tmpDir  = Join-Path $InstallDir "tmp"
     New-Item -ItemType Directory -Force -Path $InstallDir, $dataDir, $logDir, $tmpDir | Out-Null
 
-    # 停止旧进程以便覆盖更新
     Get-Process -Name "navidrome", "frpc" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 500
 
@@ -87,7 +71,7 @@ function Install-XingXianPC {
 
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-    Write-Host "[1/5] 下载 Navidrome v${NavidromeVersion}..." -ForegroundColor Yellow
+    Write-Host "[1/5] Downloading Navidrome v${NavidromeVersion}..." -ForegroundColor Yellow
     if (-not (Test-Path (Join-Path $InstallDir "navidrome.exe"))) {
         Invoke-WebRequest -Uri $ndUrl -OutFile $ndZip -UseBasicParsing
         Expand-Archive -Path $ndZip -DestinationPath (Join-Path $tmpDir "nd") -Force
@@ -95,7 +79,7 @@ function Install-XingXianPC {
         Copy-Item $ndExe.FullName (Join-Path $InstallDir "navidrome.exe") -Force
     }
 
-    Write-Host "[2/5] 下载 frpc v${FrpVersion}..." -ForegroundColor Yellow
+    Write-Host "[2/5] Downloading frpc v${FrpVersion}..." -ForegroundColor Yellow
     if (-not (Test-Path (Join-Path $InstallDir "frpc.exe"))) {
         Invoke-WebRequest -Uri $frpUrl -OutFile $frpZip -UseBasicParsing
         Expand-Archive -Path $frpZip -DestinationPath (Join-Path $tmpDir "frp") -Force
@@ -103,7 +87,7 @@ function Install-XingXianPC {
         Copy-Item $frpExe.FullName (Join-Path $InstallDir "frpc.exe") -Force
     }
 
-    Write-Host "[3/5] 生成无 BOM 配置文件 (navidrome.toml & frpc.toml)..." -ForegroundColor Yellow
+    Write-Host "[3/5] Writing UTF-8 (no BOM) navidrome.toml & frpc.toml..." -ForegroundColor Yellow
     $musicTomlPath = $MusicFolder -replace '\\', '/'
     $dataTomlPath  = $dataDir -replace '\\', '/'
 
@@ -141,7 +125,6 @@ remotePort = $RemoteMusicPort
 "@
     Write-Utf8NoBom -Path (Join-Path $InstallDir "frpc.toml") -Content $frpcConfig
 
-    # 原生 PowerShell 后台静默启动器（不依赖可能被 Win11 禁用的 VBScript）
     $startPs1 = @"
 `$ErrorActionPreference = 'SilentlyContinue'
 `$dir = '$InstallDir'
@@ -177,25 +160,24 @@ echo Stopped XingXian Music Server.
 "@
     Write-Utf8NoBom -Path (Join-Path $InstallDir "stop.bat") -Content $stopBat
 
-    Write-Host "[4/5] 启动 Navidrome 与 frpc 后台服务..." -ForegroundColor Yellow
+    Write-Host "[4/5] Starting Navidrome & frpc in background..." -ForegroundColor Yellow
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir "start-hidden.ps1")
 
     if (-not $SkipAutoStart) {
-        Write-Host "[5/5] 注册登录自启任务 (XingXianMusicServer)..." -ForegroundColor Yellow
+        Write-Host "[5/5] Registering logon auto-start task (XingXianMusicServer)..." -ForegroundColor Yellow
         try {
             $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'start-hidden.ps1')`""
             $trigger = New-ScheduledTaskTrigger -AtLogOn
             $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
             Register-ScheduledTask -TaskName "XingXianMusicServer" -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
-            Write-Host "  已开启登录自启。" -ForegroundColor Green
+            Write-Host "  Auto-start registered." -ForegroundColor Green
         } catch {
-            Write-Host "  自动注册计划任务受限（可手动开机运行 start-hidden.ps1）。" -ForegroundColor DarkYellow
+            Write-Host "  Skipped Task Scheduler (run start-hidden.ps1 manually if needed)." -ForegroundColor DarkYellow
         }
     }
 
     Remove-Item -Recurse -Force $tmpDir -ErrorAction SilentlyContinue
 
-    # 轮询健康检查最多 8 秒
     $ok = $false
     for ($i = 0; $i -lt 8; $i++) {
         Start-Sleep -Seconds 1
@@ -211,23 +193,22 @@ echo Stopped XingXian Music Server.
     Write-Host ""
     if ($ok) {
         Write-Host "============================================================" -ForegroundColor Green
-        Write-Host "  部署成功！Navidrome 已监听 http://127.0.0.1:${LocalNavidromePort}" -ForegroundColor Green
-        Write-Host "  frpc 进程状态: $(if ($frpProc) { '运行中' } else { '未运行，请查看 logs\frpc.log' })" -ForegroundColor Green
+        Write-Host "  SUCCESS! Navidrome is running at http://127.0.0.1:${LocalNavidromePort}" -ForegroundColor Green
+        Write-Host "  frpc process: $(if ($frpProc) { 'Running' } else { 'Stopped (check logs\frpc.log)' })" -ForegroundColor Green
         Write-Host "============================================================" -ForegroundColor Green
-        Write-Host "安装目录      : $InstallDir"
-        Write-Host "停止服务      : 双击 $(Join-Path $InstallDir 'stop.bat')"
+        Write-Host "Install Dir : $InstallDir"
+        Write-Host "Stop Script : $(Join-Path $InstallDir 'stop.bat')"
         Write-Host ""
-        Write-Host "最后两步即可手机外网听歌：" -ForegroundColor Cyan
-        Write-Host "  1. 在本机浏览器打开 http://127.0.0.1:${LocalNavidromePort} 创建你的管理员账号和密码；"
-        Write-Host "  2. 手机打开「星弦 → 我的 → 设置 → 远程曲库 → 添加服务器」："
-        Write-Host "     - 类型选择：Navidrome"
-        Write-Host "     - 服务器地址：http://${VpsHost}:${RemoteMusicPort}（如有域名 HTTPS 填 https://你的域名）"
-        Write-Host "     - 账号密码填第 1 步创建的即可！"
+        Write-Host "Next Steps:" -ForegroundColor Cyan
+        Write-Host "  1. Open http://127.0.0.1:${LocalNavidromePort} in browser to create your admin username & password."
+        Write-Host "  2. In XingXian App -> Settings -> Remote Library -> Add Navidrome:"
+        Write-Host "     URL: http://${VpsHost}:${RemoteMusicPort}"
+        Write-Host "     Username & Password: the account created in step 1."
         Write-Host "============================================================" -ForegroundColor Green
     } else {
         Write-Host "============================================================" -ForegroundColor Red
-        Write-Host "  警告：Navidrome 未能在 127.0.0.1:${LocalNavidromePort} 启动！" -ForegroundColor Red
-        Write-Host "  Navidrome 进程: $(if ($ndProc) { '存在' } else { '已退出' }) | frpc 进程: $(if ($frpProc) { '运行中' } else { '已退出' })" -ForegroundColor Red
+        Write-Host "  WARNING: Navidrome did not respond on http://127.0.0.1:${LocalNavidromePort}" -ForegroundColor Red
+        Write-Host "  Navidrome: $(if ($ndProc) { 'Running' } else { 'Exited' }) | frpc: $(if ($frpProc) { 'Running' } else { 'Exited' })" -ForegroundColor Red
         Write-Host "============================================================" -ForegroundColor Red
         foreach ($lf in @("logs\navidrome.log", "logs\navidrome.err.log", "logs\frpc.log", "logs\frpc.err.log")) {
             $full = Join-Path $InstallDir $lf
@@ -239,8 +220,7 @@ echo Stopped XingXian Music Server.
     }
 }
 
-if ($MyInvocation.InvocationName -ne '.') {
-    if ($VpsHost -or $MusicFolder -or $PSCommandPath) {
-        Install-XingXianPC -MusicFolder $MusicFolder -VpsHost $VpsHost -Token $Token -VpsPort $VpsPort -RemoteMusicPort $RemoteMusicPort -LocalNavidromePort $LocalNavidromePort -InstallDir $InstallDir -MirrorPrefix $MirrorPrefix -SkipAutoStart:$SkipAutoStart
-    }
+# Only auto-invoke interactively if executed directly as a local .ps1 script file (not via irm | iex)
+if ($PSCommandPath -and $MyInvocation.InvocationName -ne '.') {
+    Install-XingXianPC
 }
