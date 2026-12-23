@@ -466,12 +466,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun preCacheTracksOffline(label: String, tracks: List<Track>) {
         val remoteOnly = tracks.filter { it.isRemoteStream }
         if (remoteOnly.isEmpty()) {
-            _uiState.update { it.copy(bannerMessage = "这些曲目已在本地存储中，无需额外缓存") }
+            _uiState.update { it.copy(bannerMessage = "当前曲目为本地文件，无需缓存") }
             return
         }
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
+                    bannerMessage = if (remoteOnly.size == 1) "开始离线缓存：$label" else "开始离线缓存「$label」（${remoteOnly.size} 首）",
                     preCacheProgress = OfflinePreCacheProgress(
                         active = true,
                         label = label,
@@ -606,7 +607,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val controller = mediaController
         val wasPlaying = controller?.isPlaying == true
         val curPos = controller?.currentPosition?.coerceAtLeast(0L) ?: _uiState.value.positionMs
-        _uiState.update { it.copy(queueState = updated) }
+        val modeLabel = when (updated.mode) {
+            PlaybackMode.SEQUENTIAL -> "顺序播放"
+            PlaybackMode.REPEAT_ALL -> "列表循环"
+            PlaybackMode.REPEAT_ONE -> "单曲循环"
+            PlaybackMode.SHUFFLE -> "随机播放"
+        }
+        _uiState.update { it.copy(queueState = updated, bannerMessage = modeLabel) }
         syncQueueToController(updated, startPositionMs = curPos, playWhenReady = wasPlaying)
         persistPlaybackContextAsync()
     }
@@ -1040,6 +1047,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun setEqualizerBandLevel(bandIndex: Int, levelMb: Int) {
         HardwareEqualizerManager.setBandLevel(bandIndex, levelMb)
         persistEqualizerState()
+    }
+
+    fun setBassBoostEnabled(enabled: Boolean) {
+        HardwareEqualizerManager.setBassBoostEnabled(enabled)
+    }
+
+    fun setBassBoostStrength(strength: Int) {
+        HardwareEqualizerManager.setBassBoostStrength(strength)
     }
 
     private fun persistEqualizerState() {

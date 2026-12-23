@@ -19,6 +19,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -41,11 +43,8 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -96,6 +95,7 @@ import com.luxiaozhouljt.hifimusic.ui.sheets.SleepTimerBottomSheet
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylHiFiTheme
 import com.luxiaozhouljt.hifimusic.viewmodel.MusicViewModel
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
 
@@ -103,7 +103,7 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
 
-        val obsidianInt = 0xFF08090D.toInt()
+        val obsidianInt = 0xFF0B0D18.toInt()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(obsidianInt),
             navigationBarStyle = SystemBarStyle.dark(obsidianInt)
@@ -141,7 +141,7 @@ private fun XingXianApp(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
+    var activeToastText by remember { mutableStateOf<String?>(null) }
 
     var notificationsEnabled by remember { mutableStateOf(hasNotificationPermission(context)) }
     var askedNotificationOnce by rememberSaveable { mutableStateOf(false) }
@@ -243,8 +243,12 @@ private fun XingXianApp(
     LaunchedEffect(uiState.bannerMessage) {
         val msg = uiState.bannerMessage
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
+            activeToastText = msg
             viewModel.consumeBannerMessage()
+            delay(2_000L)
+            if (activeToastText == msg) {
+                activeToastText = null
+            }
         }
     }
 
@@ -264,44 +268,8 @@ private fun XingXianApp(
         Scaffold(
             containerColor = VinylColors.ObsidianBg,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
                 Column(modifier = Modifier.background(VinylColors.ObsidianBg)) {
-                    AnimatedVisibility(visible = uiState.preCacheProgress.active) {
-                        val p = uiState.preCacheProgress
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = VinylColors.SlateCard,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 4.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = "离线缓存 · ${p.label}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = VinylColors.MistText,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("${p.completed}/${p.total}", style = MaterialTheme.typography.labelSmall, color = VinylColors.LosslessEmerald)
-                                }
-                                Spacer(modifier = Modifier.height(5.dp))
-                                LinearProgressIndicator(
-                                    progress = { if (p.total > 0) p.completed.toFloat() / p.total.toFloat() else 0f },
-                                    color = VinylColors.LosslessEmerald,
-                                    trackColor = VinylColors.HairlineBorder,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(2.5.dp)
-                                )
-                            }
-                        }
-                    }
-
                     uiState.currentTrack?.let { currentTrack ->
                         GlassMiniPlayerBar(
                             track = currentTrack,
@@ -316,14 +284,14 @@ private fun XingXianApp(
                         )
                     }
 
-                    // Sleek Minimalist 2-Tab Bottom Bar (发现 / 我的)
+                    // Sleek Midnight Echo 2-Tab Bottom Bar (发现 / 我的)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFF0C0E14))
+                            .background(Color(0xFF0E1120))
                             .navigationBarsPadding()
                     ) {
-                        HorizontalDivider(color = VinylColors.SubtleDivider, thickness = 0.5.dp)
+                        HorizontalDivider(color = VinylColors.SubtleDivider, thickness = 0.6.dp)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -352,7 +320,7 @@ private fun XingXianApp(
                                     Icon(
                                         imageVector = tab.icon,
                                         contentDescription = tab.label,
-                                        tint = if (selected) VinylColors.AmberGold else VinylColors.DimText,
+                                        tint = if (selected) VinylColors.ChampagneGold else VinylColors.DimText,
                                         modifier = Modifier.size(22.dp)
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
@@ -361,7 +329,7 @@ private fun XingXianApp(
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                                         ),
-                                        color = if (selected) VinylColors.AmberGold else VinylColors.DimText
+                                        color = if (selected) VinylColors.ChampagneGold else VinylColors.DimText
                                     )
                                 }
                             }
@@ -586,6 +554,7 @@ private fun XingXianApp(
                 onSeekTo = viewModel::seekTo,
                 onCycleMode = viewModel::cyclePlaybackMode,
                 onToggleFavorite = viewModel::toggleFavorite,
+                onAddToPlaylist = { trackToAddToPlaylist = it },
                 onOpenQueue = { showQueueSheet = true },
                 onOpenEqualizer = { showEqualizerSheet = true },
                 onOpenSleepTimer = { showSleepTimerSheet = true },
@@ -596,6 +565,35 @@ private fun XingXianApp(
                 onCacheCurrentTrack = { t -> viewModel.preCacheTracksOffline(t.title, listOf(t)) },
                 onRetryError = viewModel::retryCurrentTrack
             )
+        }
+
+        // Top-most Floating Glass Pill Toast (always visible over NowPlayingScreen & all sub-pages)
+        AnimatedVisibility(
+            visible = activeToastText != null,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { -it / 2 }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { -it / 2 }),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 56.dp, start = 24.dp, end = 24.dp)
+        ) {
+            activeToastText?.let { msg ->
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = Color(0xEC1B223D),
+                    border = BorderStroke(0.9.dp, VinylColors.AmberGold.copy(alpha = 0.55f)),
+                    shadowElevation = 14.dp
+                ) {
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = VinylColors.MistText,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp)
+                    )
+                }
+            }
         }
     }
 
@@ -616,7 +614,9 @@ private fun XingXianApp(
             onDismiss = { showEqualizerSheet = false },
             onSetEqEnabled = viewModel::setEqualizerEnabled,
             onSelectEqPreset = viewModel::selectEqualizerPreset,
-            onSetEqBandLevel = viewModel::setEqualizerBandLevel
+            onSetEqBandLevel = viewModel::setEqualizerBandLevel,
+            onSetBassBoostEnabled = viewModel::setBassBoostEnabled,
+            onSetBassBoostStrength = viewModel::setBassBoostStrength
         )
     }
 

@@ -82,6 +82,21 @@ class TrackLibraryAndGuardTest {
         assertEquals(2, deduped.size)
         assertEquals("Hi-Res", deduped[0].qualityInfo.badgeText)
         assertEquals(deduped.size, deduped.map { it.stableKey }.toSet().size)
+
+        // Distinct remoteSongId entries on the same server (e.g., studio vs live) must both survive
+        val studio = Track(
+            id = "sub_s1_101", title = "K歌之王", artist = "陈奕迅", album = "打得火热",
+            uri = "http://srv/stream?id=101", durationMs = 220_000L,
+            sourceType = TrackSourceType.NAVIDROME_SUBSONIC,
+            remoteServerId = "s1", remoteSongId = "101"
+        )
+        val live = Track(
+            id = "sub_s1_202", title = "K歌之王", artist = "陈奕迅", album = "DUO演唱会",
+            uri = "http://srv/stream?id=202", durationMs = 220_500L,
+            sourceType = TrackSourceType.NAVIDROME_SUBSONIC,
+            remoteServerId = "s1", remoteSongId = "202"
+        )
+        assertEquals(2, TrackLibraryEngine.deduplicate(listOf(studio, live)).size)
     }
 
     @Test

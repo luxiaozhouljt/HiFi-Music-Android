@@ -1,56 +1,62 @@
 package com.luxiaozhouljt.hifimusic.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.luxiaozhouljt.hifimusic.player.AudioTelemetry
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
-import kotlin.math.PI
-import kotlin.math.cos
+import kotlin.math.abs
 import kotlin.math.sin
 
 /**
- * Real-time 16-band glowing Hi-Fi spectrum analyzer with peak-hold dots,
- * driven directly by decoded PCM samples from [AudioSpectrumProcessor] (zero mic permission).
+ * Midnight Echo symmetric glowing audio waveform bar driven live by [AudioSpectrumProcessor] PCM telemetry.
+ * Elapsed bars glow in electric violet -> starlight cyan gradient; remaining bars sit in cool twilight slate.
  */
 @Composable
-fun HiFiSpectrumBars(
+fun MidnightWaveformBar(
+    progress: Float,
     telemetry: AudioTelemetry,
     isPlaying: Boolean,
+    seedKey: Int,
     modifier: Modifier = Modifier,
-    height: Dp = 44.dp
+    height: Dp = 36.dp
 ) {
-    val peaks = remember { mutableStateListOf<Float>().apply { repeat(16) { add(0f) } } }
+    val barCount = 46
+    val smooth = remember { mutableStateListOf<Float>().apply { repeat(barCount) { add(0.18f) } } }
 
-    LaunchedEffect(telemetry, isPlaying) {
-        for (i in 0 until 16) {
-            val v = if (isPlaying) telemetry.bands.getOrElse(i) { 0f } else 0f
-            val prev = peaks[i]
-            peaks[i] = if (v >= prev) v else (prev - 0.045f).coerceAtLeast(v)
+    // Deterministic sculpted musical envelope per track so paused/quiet passages still look iconic
+    val baseEnvelope = remember(seedKey) {
+        List(barCount) { idx ->
+            val norm = idx.toFloat() / (barCount - 1)
+            val arch = sin(norm * Math.PI).toFloat().coerceAtLeast(0.18f)
+            val ripple = 0.55f + 0.45f * abs(sin((idx * 0.78 + (seedKey % 17) * 0.41)).toFloat())
+            (arch * ripple).coerceIn(0.14f, 0.92f)
+        }
+    }
+
+    LaunchedEffect(telemetry, isPlaying, seedKey) {
+        for (i in 0 until barCount) {
+            val base = baseEnvelope[i]
+            val target = if (isPlaying) {
+                val bandIdx = (i * 16 / barCount).coerceIn(0, 15)
+                val energy = telemetry.bands.getOrElse(bandIdx) { 0f }
+                (base * 0.48f + energy * 0.68f).coerceIn(0.14f, 1.0f)
+            } else {
+                base * 0.58f
+            }
+            smooth[i] = smooth[i] * 0.55f + target * 0.45f
         }
     }
 
@@ -59,212 +65,48 @@ fun HiFiSpectrumBars(
             .fillMaxWidth()
             .height(height)
     ) {
-        val count = 16
-        val gap = 6.dp.toPx()
-        val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(3f)
-        val maxH = size.height - 6.dp.toPx()
+        val gap = 3.dp.toPx()
+        val barWidth = ((size.width - gap * (barCount - 1)) / barCount).coerceAtLeast(2.dp.toPx())
+        val centerY = size.height / 2f
+        val activeCutoff = (progress.coerceIn(0f, 1f) * barCount)
 
-        for (i in 0 until count) {
-            val level = if (isPlaying) telemetry.bands.getOrElse(i) { 0f }.coerceIn(0f, 1f) else 0f
-            val peak = peaks[i].coerceIn(0f, 1f)
+        for (i in 0 until barCount) {
+            val amp = smooth[i].coerceIn(0.12f, 1f)
+            val barH = (size.height * amp).coerceAtLeast(4.dp.toPx())
             val x = i * (barWidth + gap)
-            val barH = (maxH * level).coerceAtLeast(3.dp.toPx())
-            val topY = size.height - barH
+            val topY = centerY - barH / 2f
+            val isElapsed = i <= activeCutoff
 
-            // Background ghost rail
-            drawRoundRect(
-                color = VinylColors.HairlineBorder.copy(alpha = 0.42f),
-                topLeft = Offset(x, 4.dp.toPx()),
-                size = Size(barWidth, maxH),
-                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
-            )
-
-            // Active glowing gold-to-copper gradient bar
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        VinylColors.ChampagneGold,
-                        VinylColors.AmberGold,
-                        VinylColors.WarmCopper
-                    ),
-                    startY = topY,
-                    endY = size.height
-                ),
-                topLeft = Offset(x, topY),
-                size = Size(barWidth, barH),
-                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
-            )
-
-            // Peak-hold luminous dot
-            if (peak > 0.06f) {
-                val peakY = (size.height - maxH * peak - 3.dp.toPx()).coerceAtLeast(2.dp.toPx())
+            if (isElapsed) {
+                val frac = i.toFloat() / barCount.toFloat()
+                val glowColor = if (frac < 0.5f) VinylColors.VioletBright else VinylColors.CyanSpark
+                // Subtle luminous bloom behind active bars
                 drawRoundRect(
-                    color = VinylColors.ChampagneGold.copy(alpha = 0.92f),
-                    topLeft = Offset(x, peakY),
-                    size = Size(barWidth, 2.2.dp.toPx()),
-                    cornerRadius = CornerRadius(2f, 2f)
+                    color = glowColor.copy(alpha = 0.22f),
+                    topLeft = Offset(x - 1.dp.toPx(), topY - 1.dp.toPx()),
+                    size = Size(barWidth + 2.dp.toPx(), barH + 2.dp.toPx()),
+                    cornerRadius = CornerRadius(barWidth, barWidth)
                 )
-            }
-        }
-    }
-}
-
-/**
- * Vintage luxury dual-channel (L/R) analog VU meter with warm amber lamp backlight,
- * curved dB markings (-20 to +3 dB), crimson peak zone, and real stereo PCM RMS needles.
- */
-@Composable
-fun DualAnalogVuMeter(
-    telemetry: AudioTelemetry,
-    isPlaying: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val leftLevel = if (isPlaying) telemetry.leftVu.coerceIn(0f, 1f) else 0f
-    val rightLevel = if (isPlaying) telemetry.rightVu.coerceIn(0f, 1f) else 0f
-
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        SingleVuGauge(
-            channelLabel = "L · CH",
-            level = leftLevel,
-            modifier = Modifier.weight(1f)
-        )
-        SingleVuGauge(
-            channelLabel = "R · CH",
-            level = rightLevel,
-            modifier = Modifier.weight(1f)
-        )
-    }
-}
-
-@Composable
-private fun SingleVuGauge(
-    channelLabel: String,
-    level: Float,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF13110E),
-        border = BorderStroke(0.5.dp, VinylColors.AmberGold.copy(alpha = 0.22f))
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-            ) {
-                val w = size.width
-                val h = size.height
-                val pivot = Offset(w / 2f, h * 1.18f)
-                val arcRadius = w * 0.44f
-
-                // Warm analog lamp glow
-                drawCircle(
-                    brush = Brush.radialGradient(
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color(0x45E5A93B),
-                            Color(0x12E5A93B),
-                            Color.Transparent
+                            VinylColors.ChampagneGold,
+                            VinylColors.AmberGold,
+                            VinylColors.CyanSpark
                         ),
-                        center = Offset(w / 2f, h * 0.45f),
-                        radius = w * 0.55f
+                        startY = topY,
+                        endY = topY + barH
                     ),
-                    radius = w * 0.55f,
-                    center = Offset(w / 2f, h * 0.45f)
+                    topLeft = Offset(x, topY),
+                    size = Size(barWidth, barH),
+                    cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
                 )
-
-                // Safe scale arc (-20 dB .. 0 dB)
-                val startDeg = -134f
-                val totalSweep = 88f
-                val redStartFrac = 0.74f
-
-                drawArc(
-                    color = VinylColors.ChampagneGold.copy(alpha = 0.45f),
-                    startAngle = startDeg,
-                    sweepAngle = totalSweep * redStartFrac,
-                    useCenter = false,
-                    topLeft = Offset(pivot.x - arcRadius, pivot.y - arcRadius),
-                    size = Size(arcRadius * 2f, arcRadius * 2f),
-                    style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
-                )
-
-                // Crimson overload arc (0 .. +3 dB)
-                drawArc(
-                    color = VinylColors.ErrorCrimson.copy(alpha = 0.85f),
-                    startAngle = startDeg + totalSweep * redStartFrac,
-                    sweepAngle = totalSweep * (1f - redStartFrac),
-                    useCenter = false,
-                    topLeft = Offset(pivot.x - arcRadius, pivot.y - arcRadius),
-                    size = Size(arcRadius * 2f, arcRadius * 2f),
-                    style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
-                )
-
-                // Tick marks
-                val ticks = 9
-                for (t in 0..ticks) {
-                    val frac = t / ticks.toFloat()
-                    val deg = startDeg + totalSweep * frac
-                    val rad = deg * (PI / 180.0)
-                    val innerR = arcRadius - 6.dp.toPx()
-                    val outerR = arcRadius + 2.dp.toPx()
-                    val tickColor = if (frac >= redStartFrac) VinylColors.ErrorCrimson else VinylColors.ChampagneGold.copy(alpha = 0.7f)
-                    drawLine(
-                        color = tickColor,
-                        start = Offset(pivot.x + (cos(rad) * innerR).toFloat(), pivot.y + (sin(rad) * innerR).toFloat()),
-                        end = Offset(pivot.x + (cos(rad) * outerR).toFloat(), pivot.y + (sin(rad) * outerR).toFloat()),
-                        strokeWidth = if (t % 2 == 0) 1.6.dp.toPx() else 1.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                }
-
-                // Needle
-                val needleDeg = startDeg + totalSweep * level.coerceIn(0f, 1f)
-                val needleRad = needleDeg * (PI / 180.0)
-                val needleLen = arcRadius + 4.dp.toPx()
-                val tip = Offset(
-                    pivot.x + (cos(needleRad) * needleLen).toFloat(),
-                    pivot.y + (sin(needleRad) * needleLen).toFloat()
-                )
-                drawLine(
-                    color = if (level >= redStartFrac) VinylColors.ErrorCrimson else VinylColors.ChampagneGold,
-                    start = pivot,
-                    end = tip,
-                    strokeWidth = 2.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-                drawCircle(
-                    color = VinylColors.AmberGold,
-                    radius = 4.dp.toPx(),
-                    center = Offset(w / 2f, h - 2.dp.toPx())
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "-20",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VinylColors.DimText
-                )
-                Text(
-                    text = "VU · $channelLabel",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VinylColors.AmberGold
-                )
-                Text(
-                    text = "+3dB",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VinylColors.ErrorCrimson
+            } else {
+                drawRoundRect(
+                    color = Color(0xFF283050).copy(alpha = 0.72f),
+                    topLeft = Offset(x, topY),
+                    size = Size(barWidth, barH),
+                    cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
                 )
             }
         }

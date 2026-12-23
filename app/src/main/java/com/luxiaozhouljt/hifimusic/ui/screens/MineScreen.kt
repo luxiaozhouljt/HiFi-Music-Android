@@ -1,5 +1,6 @@
 package com.luxiaozhouljt.hifimusic.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -133,6 +134,7 @@ fun MineScreen(
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = VinylColors.SlateCard,
+                border = BorderStroke(0.8.dp, VinylColors.HairlineBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
@@ -144,9 +146,9 @@ fun MineScreen(
                         .background(
                             Brush.horizontalGradient(
                                 colors = listOf(
-                                    heroAmbient.copy(alpha = 0.36f),
-                                    VinylColors.SlateCard,
-                                    Color(0xFF151926)
+                                    VinylColors.AmberGold.copy(alpha = 0.24f),
+                                    heroAmbient.copy(alpha = 0.16f),
+                                    VinylColors.SlateCard
                                 )
                             )
                         )
@@ -216,6 +218,7 @@ fun MineScreen(
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = VinylColors.SlateCard,
+                    border = BorderStroke(0.8.dp, VinylColors.HairlineBorder),
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -228,9 +231,9 @@ fun MineScreen(
                             .background(
                                 Brush.linearGradient(
                                     colors = listOf(
-                                        Color(0xFF3A1A25),
-                                        Color(0xFF1F131C),
-                                        Color(0xFF12151E)
+                                        Color(0xFF2E1842),
+                                        Color(0xFF1B1533),
+                                        VinylColors.SlateCard
                                     )
                                 )
                             )
@@ -274,14 +277,14 @@ fun MineScreen(
                                         modifier = Modifier
                                             .size(34.dp)
                                             .clip(CircleShape)
-                                            .background(VinylColors.AmberGold)
+                                            .background(VinylColors.PlayOrbGradient)
                                             .clickable { onPlayTracks(uiState.favoriteTracks, 0) },
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.PlayArrow,
                                             contentDescription = "播放我喜欢的",
-                                            tint = VinylColors.ObsidianBg,
+                                            tint = Color.White,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
@@ -319,6 +322,7 @@ fun MineScreen(
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = VinylColors.SlateCard,
+                        border = BorderStroke(0.8.dp, VinylColors.HairlineBorder),
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
@@ -330,7 +334,7 @@ fun MineScreen(
                                 .fillMaxSize()
                                 .background(
                                     Brush.horizontalGradient(
-                                        colors = listOf(Color(0xFF231D16), VinylColors.SlateCard)
+                                        colors = listOf(Color(0xFF1A1E3B), VinylColors.SlateCard)
                                     )
                                 )
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -384,6 +388,7 @@ fun MineScreen(
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = VinylColors.SlateCard,
+                        border = BorderStroke(0.8.dp, VinylColors.HairlineBorder),
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
@@ -395,7 +400,7 @@ fun MineScreen(
                                 .fillMaxSize()
                                 .background(
                                     Brush.horizontalGradient(
-                                        colors = listOf(Color(0xFF102420), VinylColors.SlateCard)
+                                        colors = listOf(Color(0xFF102432), VinylColors.SlateCard)
                                     )
                                 )
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -732,11 +737,12 @@ fun MineScreen(
             }
         }
 
-        // 5. Single Clean Settings Card (Remote Library, Audio Tools, Scan, Notifications, About live inside Settings)
+        // 5. Single Clean Settings Card
         item(key = "mine_settings_entry") {
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = VinylColors.SlateCard,
+                border = BorderStroke(0.8.dp, VinylColors.HairlineBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
@@ -853,7 +859,7 @@ private fun AlbumCollageThumb(covers: List<String>) {
                     .clip(RoundedCornerShape(14.dp))
                     .background(
                         Brush.linearGradient(
-                            colors = listOf(Color(0xFF28221A), Color(0xFF151924))
+                            colors = listOf(Color(0xFF231F48), Color(0xFF14182C))
                         )
                     ),
                 contentAlignment = Alignment.Center
@@ -861,7 +867,7 @@ private fun AlbumCollageThumb(covers: List<String>) {
                 Icon(
                     imageVector = Icons.Rounded.Album,
                     contentDescription = null,
-                    tint = VinylColors.AmberGold.copy(alpha = 0.72f),
+                    tint = VinylColors.ChampagneGold.copy(alpha = 0.78f),
                     modifier = Modifier.size(38.dp)
                 )
             }
@@ -931,7 +937,7 @@ private fun SimplePlaylistNameDialog(
                 enabled = text.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = VinylColors.AmberGold,
-                    contentColor = VinylColors.ObsidianBg
+                    contentColor = Color.White
                 )
             ) {
                 Text(confirmLabel, fontWeight = FontWeight.SemiBold)

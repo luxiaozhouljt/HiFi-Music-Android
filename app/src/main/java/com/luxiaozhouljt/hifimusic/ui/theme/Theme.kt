@@ -10,44 +10,68 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
+/**
+ * Midnight Echo design system — velvet midnight indigo canvas, translucent navy glass
+ * surfaces with hairline twilight borders, and luminous electric violet -> cyan starlight accents.
+ */
 object VinylColors {
-    val ObsidianBg = Color(0xFF08090D)
-    val SlateCard = Color(0xFF12151E)
-    val GlassCard = Color(0xE0151924)
-    val ElevatedCard = Color(0xFF1A1F2C)
-    val SurfaceHighlight = Color(0xFF23293A)
-    val HairlineBorder = Color(0x16FFFFFF)
-    val SubtleDivider = Color(0x12FFFFFF)
+    val ObsidianBg = Color(0xFF0B0D18)
+    val SlateCard = Color(0xFF131728)
+    val GlassCard = Color(0xE8161B30)
+    val ElevatedCard = Color(0xFF1B2138)
+    val SurfaceHighlight = Color(0xFF242B47)
+    val HairlineBorder = Color(0x248EA4FF)
+    val SubtleDivider = Color(0x168EA4FF)
 
-    val AmberGold = Color(0xFFE6B45A)
-    val ChampagneGold = Color(0xFFF6D99A)
-    val WarmCopper = Color(0xFFC28238)
-    val AmberContainer = Color(0x28E6B45A)
+    // Midnight Echo signature luminous violet & starlight cyan accents
+    val AmberGold = Color(0xFF8B5CF6)       // Primary Electric Violet
+    val ChampagneGold = Color(0xFFC4B5FD)   // Soft Lavender-Violet Highlight
+    val WarmCopper = Color(0xFF38BDF8)      // Starlight Cyan Spark
+    val AmberContainer = Color(0x2E8B5CF6)  // Soft Translucent Violet Fill
+    val IndigoDeep = Color(0xFF4F46E5)
+    val CyanSpark = Color(0xFF38BDF8)
+    val VioletBright = Color(0xFFA855F7)
 
-    val MistText = Color(0xFFF5F6FA)
-    val MutedSlateText = Color(0xFF939CAE)
-    val DimText = Color(0xFF5F687B)
+    val MistText = Color(0xFFF4F6FF)
+    val MutedSlateText = Color(0xFF8E97B8)
+    val DimText = Color(0xFF5A6384)
 
-    val HiResGold = Color(0xFFE6B45A)
-    val LosslessEmerald = Color(0xFF42C793)
+    val HiResGold = Color(0xFFA78BFA)
+    val LosslessEmerald = Color(0xFF34D399)
     val OnlineGreen = Color(0xFF34D399)
-    val ErrorCrimson = Color(0xFFE86475)
-    val ErrorContainer = Color(0xFF2B141A)
+    val ErrorCrimson = Color(0xFFF4607A)
+    val ErrorContainer = Color(0xFF2C1422)
 
     val GlassBorderBrush = Brush.verticalGradient(
         colors = listOf(
-            Color(0x22FFFFFF),
-            Color(0x08FFFFFF)
+            Color(0x389CB0FF),
+            Color(0x0D9CB0FF)
+        )
+    )
+
+    val AccentGradient = Brush.horizontalGradient(
+        colors = listOf(
+            Color(0xFFA855F7),
+            Color(0xFF6366F1),
+            Color(0xFF38BDF8)
+        )
+    )
+
+    val PlayOrbGradient = Brush.linearGradient(
+        colors = listOf(
+            Color(0xFF7C3AED),
+            Color(0xFF4F46E5),
+            Color(0xFF2563EB)
         )
     )
 }
 
-private val XingXianDarkColorScheme = darkColorScheme(
+private val MidnightEchoColorScheme = darkColorScheme(
     primary = VinylColors.AmberGold,
-    onPrimary = VinylColors.ObsidianBg,
-    primaryContainer = Color(0xFF2C2314),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFF271F48),
     onPrimaryContainer = VinylColors.ChampagneGold,
-    secondary = VinylColors.ChampagneGold,
+    secondary = VinylColors.CyanSpark,
     onSecondary = VinylColors.ObsidianBg,
     secondaryContainer = VinylColors.ElevatedCard,
     onSecondaryContainer = VinylColors.MistText,
@@ -67,10 +91,10 @@ private val XingXianDarkColorScheme = darkColorScheme(
     error = VinylColors.ErrorCrimson,
     onError = VinylColors.MistText,
     errorContainer = VinylColors.ErrorContainer,
-    onErrorContainer = Color(0xFFFFB4BE)
+    onErrorContainer = Color(0xFFFFB4C2)
 )
 
-private val XingXianTypography = Typography(
+private val MidnightEchoTypography = Typography(
     headlineMedium = TextStyle(
         fontWeight = FontWeight.Bold,
         fontSize = 26.sp,
@@ -115,8 +139,8 @@ private val XingXianTypography = Typography(
 @Composable
 fun VinylHiFiTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = XingXianDarkColorScheme,
-        typography = XingXianTypography,
+        colorScheme = MidnightEchoColorScheme,
+        typography = MidnightEchoTypography,
         content = content
     )
 }

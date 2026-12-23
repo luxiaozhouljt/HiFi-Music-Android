@@ -1,7 +1,9 @@
 package com.luxiaozhouljt.hifimusic.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,7 +65,15 @@ fun AlbumDetailScreen(
     val ambient = rememberCoverAmbientColor(album.artworkUri)
     val hasRemoteTracks = album.tracks.any { it.isRemoteStream }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
+    ) {
         FluidCoverBackdrop(
             artworkUri = album.artworkUri,
             ambientColor = ambient,
@@ -141,7 +152,7 @@ fun AlbumDetailScreen(
                             onClick = { onPlayTracks(album.tracks, 0) },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = VinylColors.AmberGold,
-                                contentColor = VinylColors.ObsidianBg
+                                contentColor = Color.White
                             ),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f)

@@ -184,29 +184,59 @@ object RemoteLibraryClient {
     }
 
     private suspend fun syncNavidrome(server: RemoteServerConfig, isOnWifi: Boolean): List<Track> = coroutineScope {
-        val listUrl = SubsonicProtocol.buildEndpointUrl(
-            server = server,
-            endpoint = "getAlbumList2.view",
-            extraParams = mapOf("type" to "newest", "size" to "500", "offset" to "0")
-        )
-        val albumsJson = executeGetString(listUrl) ?: return@coroutineScope emptyList()
-        val albums = SubsonicProtocol.parseAlbumList(albumsJson)
-
-        if (albums.isEmpty()) {
-            // Fallback to broad search3 if albumList2 returned empty on certain servers
+        // 1. Primary: OpenSubsonic high-speed paginated search3 (empty query returns all tracks 500/page)
+        val searchCollected = mutableListOf<Track>()
+        var songOffset = 0
+        val pageSize = 500
+        val maxPages = 60 // Up to 30,000 tracks
+        for (page in 0 until maxPages) {
             val searchUrl = SubsonicProtocol.buildEndpointUrl(
                 server = server,
                 endpoint = "search3.view",
-                extraParams = mapOf("query" to "", "songCount" to "500", "albumCount" to "0", "artistCount" to "0")
+                extraParams = mapOf(
+                    "query" to "",
+                    "songCount" to pageSize.toString(),
+                    "songOffset" to songOffset.toString(),
+                    "albumCount" to "0",
+                    "artistCount" to "0"
+                )
             )
-            val searchJson = executeGetString(searchUrl) ?: return@coroutineScope emptyList()
-            return@coroutineScope TrackLibraryEngine.deduplicate(
-                SubsonicProtocol.parseSearchSongs(searchJson, server, isOnWifi)
-            )
+            val searchJson = executeGetString(searchUrl) ?: break
+            val batch = SubsonicProtocol.parseSearchSongs(searchJson, server, isOnWifi)
+            if (batch.isEmpty()) break
+            searchCollected.addAll(batch)
+            if (batch.size < pageSize) break
+            songOffset += batch.size
         }
 
-        val semaphore = Semaphore(permits = 4)
-        val tracks = albums.map { album ->
+        if (searchCollected.isNotEmpty()) {
+            return@coroutineScope TrackLibraryEngine.deduplicate(searchCollected)
+        }
+
+        // 2. Fallback for legacy Subsonic servers: paginated getAlbumList2 + concurrent getAlbum
+        val allAlbums = mutableListOf<com.luxiaozhouljt.hifimusic.core.remote.SubsonicAlbumHeader>()
+        var albumOffset = 0
+        for (page in 0 until maxPages) {
+            val listUrl = SubsonicProtocol.buildEndpointUrl(
+                server = server,
+                endpoint = "getAlbumList2.view",
+                extraParams = mapOf(
+                    "type" to "alphabeticalByName",
+                    "size" to pageSize.toString(),
+                    "offset" to albumOffset.toString()
+                )
+            )
+            val albumsJson = executeGetString(listUrl) ?: break
+            val batch = SubsonicProtocol.parseAlbumList(albumsJson)
+            if (batch.isEmpty()) break
+            allAlbums.addAll(batch)
+            if (batch.size < pageSize) break
+            albumOffset += batch.size
+        }
+        if (allAlbums.isEmpty()) return@coroutineScope emptyList()
+
+        val semaphore = Semaphore(permits = 6)
+        val tracks = allAlbums.map { album ->
             async(Dispatchers.IO) {
                 semaphore.withPermit {
                     val albumUrl = SubsonicProtocol.buildEndpointUrl(

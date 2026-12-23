@@ -1,8 +1,12 @@
 package com.luxiaozhouljt.hifimusic.ui.sheets
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -29,6 +34,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,6 +68,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -71,11 +81,13 @@ import androidx.compose.ui.unit.sp
 import com.luxiaozhouljt.hifimusic.core.model.PlaybackMode
 import com.luxiaozhouljt.hifimusic.core.model.Track
 import com.luxiaozhouljt.hifimusic.core.model.UserPlaylist
+import com.luxiaozhouljt.hifimusic.player.EqBandState
 import com.luxiaozhouljt.hifimusic.player.SleepTimerMode
 import com.luxiaozhouljt.hifimusic.ui.components.QualityBadgePill
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
 import com.luxiaozhouljt.hifimusic.viewmodel.MusicUiState
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,7 +133,7 @@ fun QueueBottomSheet(
                         PlaybackMode.REPEAT_ONE -> "单曲循环"
                         PlaybackMode.SHUFFLE -> "随机播放"
                     }
-                    Text(modeName, color = VinylColors.AmberGold)
+                    Text(modeName, color = VinylColors.ChampagneGold)
                 }
             }
 
@@ -146,7 +158,7 @@ fun QueueBottomSheet(
                             .background(
                                 when {
                                     isDraggingThis -> VinylColors.AmberContainer
-                                    isCurrent -> VinylColors.AmberGold.copy(alpha = 0.11f)
+                                    isCurrent -> VinylColors.AmberGold.copy(alpha = 0.14f)
                                     else -> Color.Transparent
                                 }
                             )
@@ -200,7 +212,7 @@ fun QueueBottomSheet(
                                     fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
                                     fontSize = 14.sp
                                 ),
-                                color = if (isCurrent) VinylColors.AmberGold else VinylColors.MistText,
+                                color = if (isCurrent) VinylColors.ChampagneGold else VinylColors.MistText,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -239,6 +251,10 @@ fun QueueBottomSheet(
     }
 }
 
+/**
+ * Midnight Echo EQ Studio — 1:1 vertical glowing faders, luminous preset pills,
+ * and real hardware BassBoost control.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EqualizerBottomSheet(
@@ -246,7 +262,9 @@ fun EqualizerBottomSheet(
     onDismiss: () -> Unit,
     onSetEqEnabled: (Boolean) -> Unit,
     onSelectEqPreset: (Int) -> Unit,
-    onSetEqBandLevel: (Int, Int) -> Unit
+    onSetEqBandLevel: (Int, Int) -> Unit,
+    onSetBassBoostEnabled: (Boolean) -> Unit,
+    onSetBassBoostStrength: (Int) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val eq = uiState.equalizer
@@ -254,7 +272,7 @@ fun EqualizerBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = VinylColors.SlateCard,
+        containerColor = VinylColors.ObsidianBg,
         contentColor = VinylColors.MistText
     ) {
         Column(
@@ -263,14 +281,19 @@ fun EqualizerBottomSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
+            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("均衡器", style = MaterialTheme.typography.titleLarge, color = VinylColors.MistText)
+                    Text(
+                        text = "均衡器",
+                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 22.sp),
+                        color = VinylColors.MistText
+                    )
                     eq.unavailableReason?.let {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(it, style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText)
@@ -281,67 +304,145 @@ fun EqualizerBottomSheet(
                     onCheckedChange = onSetEqEnabled,
                     enabled = eq.isSupported,
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = VinylColors.ObsidianBg,
-                        checkedTrackColor = VinylColors.AmberGold
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = VinylColors.AmberGold,
+                        uncheckedThumbColor = VinylColors.MutedSlateText,
+                        uncheckedTrackColor = VinylColors.ElevatedCard
                     )
                 )
             }
 
-            if (eq.isSupported) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+            if (eq.isSupported && eq.bands.isNotEmpty()) {
+                // Vertical Glowing Studio Faders
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = VinylColors.SlateCard,
+                    border = BorderStroke(0.8.dp, VinylColors.HairlineBorder),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    eq.presets.forEachIndexed { idx, presetName ->
-                        val selected = idx == eq.selectedPresetIndex
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onSelectEqPreset(idx) },
-                            label = { Text(presetName, style = MaterialTheme.typography.labelMedium) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = VinylColors.AmberContainer,
-                                selectedLabelColor = VinylColors.ChampagneGold,
-                                containerColor = VinylColors.ElevatedCard,
-                                labelColor = VinylColors.MutedSlateText
-                            ),
-                            border = null
-                        )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 18.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        eq.bands.forEach { band ->
+                            VerticalEqFaderColumn(
+                                band = band,
+                                minMb = eq.minLevelMb,
+                                maxMb = eq.maxLevelMb,
+                                enabled = eq.enabled,
+                                onChangeLevel = { newMb -> onSetEqBandLevel(band.bandIndex, newMb) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
 
-                Surface(shape = RoundedCornerShape(16.dp), color = VinylColors.ElevatedCard) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                // Presets
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("预设", style = MaterialTheme.typography.titleMedium, color = VinylColors.MutedSlateText)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        eq.bands.forEach { band ->
+                        eq.presets.forEachIndexed { idx, presetName ->
+                            val selected = idx == eq.selectedPresetIndex
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) VinylColors.AmberContainer else VinylColors.SlateCard,
+                                border = BorderStroke(
+                                    0.9.dp,
+                                    if (selected) VinylColors.AmberGold else VinylColors.HairlineBorder
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onSelectEqPreset(idx) }
+                            ) {
+                                Text(
+                                    text = presetName,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                    ),
+                                    color = if (selected) VinylColors.ChampagneGold else VinylColors.MutedSlateText,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Real Hardware Bass Boost Card
+            if (eq.bassBoostSupported) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = VinylColors.SlateCard,
+                    border = BorderStroke(0.8.dp, VinylColors.HairlineBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(VinylColors.AmberContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.GraphicEq,
+                                    contentDescription = null,
+                                    tint = VinylColors.ChampagneGold,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = "低音增强",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = VinylColors.MistText,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(
+                                checked = eq.bassBoostEnabled,
+                                onCheckedChange = onSetBassBoostEnabled,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = VinylColors.AmberGold,
+                                    uncheckedThumbColor = VinylColors.MutedSlateText,
+                                    uncheckedTrackColor = VinylColors.ElevatedCard
+                                )
+                            )
+                        }
+                        if (eq.bassBoostEnabled) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = band.label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = VinylColors.MutedSlateText,
-                                    modifier = Modifier.width(48.dp)
-                                )
                                 Slider(
-                                    value = band.levelMb.toFloat(),
-                                    onValueChange = { onSetEqBandLevel(band.bandIndex, it.toInt()) },
-                                    valueRange = eq.minLevelMb.toFloat()..eq.maxLevelMb.toFloat(),
-                                    enabled = eq.enabled,
+                                    value = eq.bassBoostStrength.toFloat(),
+                                    onValueChange = { onSetBassBoostStrength(it.roundToInt()) },
+                                    valueRange = 0f..1000f,
                                     colors = SliderDefaults.colors(
                                         thumbColor = VinylColors.ChampagneGold,
                                         activeTrackColor = VinylColors.AmberGold,
-                                        inactiveTrackColor = VinylColors.HairlineBorder
+                                        inactiveTrackColor = VinylColors.SurfaceHighlight
                                     ),
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    text = String.format(Locale.US, "%+.1f", band.levelMb / 100f),
+                                    text = "${eq.bassBoostStrength / 10}%",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (eq.enabled) VinylColors.ChampagneGold else VinylColors.DimText,
-                                    modifier = Modifier.width(40.dp)
+                                    color = VinylColors.ChampagneGold,
+                                    modifier = Modifier.width(36.dp)
                                 )
                             }
                         }
@@ -349,6 +450,126 @@ fun EqualizerBottomSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VerticalEqFaderColumn(
+    band: EqBandState,
+    minMb: Int,
+    maxMb: Int,
+    enabled: Boolean,
+    onChangeLevel: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val span = (maxMb - minMb).coerceAtLeast(1)
+    val fraction = ((band.levelMb - minMb).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+
+    fun mapYToMb(yPx: Float, heightPx: Float): Int {
+        val pad = 16f
+        val usable = (heightPx - pad * 2f).coerceAtLeast(1f)
+        val norm = 1f - ((yPx - pad) / usable).coerceIn(0f, 1f)
+        return (minMb + norm * span).roundToInt().coerceIn(minMb, maxMb)
+    }
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = band.label,
+            style = MaterialTheme.typography.labelSmall,
+            color = VinylColors.MutedSlateText,
+            maxLines = 1
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Box(
+            modifier = Modifier
+                .width(46.dp)
+                .height(168.dp)
+                .pointerInput(enabled, minMb, maxMb, band.bandIndex) {
+                    if (!enabled) return@pointerInput
+                    detectTapGestures { offset ->
+                        onChangeLevel(mapYToMb(offset.y, size.height.toFloat()))
+                    }
+                }
+                .pointerInput(enabled, minMb, maxMb, band.bandIndex) {
+                    if (!enabled) return@pointerInput
+                    detectVerticalDragGestures { change, _ ->
+                        change.consume()
+                        onChangeLevel(mapYToMb(change.position.y, size.height.toFloat()))
+                    }
+                }
+        ) {
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val centerX = size.width / 2f
+                val padY = 16.dp.toPx()
+                val usableH = (size.height - padY * 2f).coerceAtLeast(1f)
+                val trackW = 4.dp.toPx()
+                val thumbY = padY + (1f - fraction) * usableH
+
+                // Background recessed fader track
+                drawRoundRect(
+                    color = Color(0xFF1F2642),
+                    topLeft = Offset(centerX - trackW / 2f, padY),
+                    size = Size(trackW, usableH),
+                    cornerRadius = CornerRadius(trackW, trackW)
+                )
+
+                // Active glowing violet -> cyan track from bottom to thumb
+                val activeH = (padY + usableH - thumbY).coerceAtLeast(0f)
+                if (enabled && activeH > 1f) {
+                    drawRoundRect(
+                        color = VinylColors.AmberGold.copy(alpha = 0.28f),
+                        topLeft = Offset(centerX - trackW * 1.4f, thumbY),
+                        size = Size(trackW * 2.8f, activeH),
+                        cornerRadius = CornerRadius(trackW * 2f, trackW * 2f)
+                    )
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(VinylColors.CyanSpark, VinylColors.AmberGold, VinylColors.IndigoDeep),
+                            startY = thumbY,
+                            endY = padY + usableH
+                        ),
+                        topLeft = Offset(centerX - trackW / 2f, thumbY),
+                        size = Size(trackW, activeH),
+                        cornerRadius = CornerRadius(trackW, trackW)
+                    )
+                }
+
+                // Glowing horizontal pill fader cap (matching Midnight Echo EQ Studio)
+                val capW = 24.dp.toPx()
+                val capH = 12.dp.toPx()
+                if (enabled) {
+                    drawCircle(
+                        color = VinylColors.AmberGold.copy(alpha = 0.34f),
+                        radius = 16.dp.toPx(),
+                        center = Offset(centerX, thumbY)
+                    )
+                }
+                drawRoundRect(
+                    color = if (enabled) Color(0xFF2B3560) else Color(0xFF1E2338),
+                    topLeft = Offset(centerX - capW / 2f, thumbY - capH / 2f),
+                    size = Size(capW, capH),
+                    cornerRadius = CornerRadius(capH / 2f, capH / 2f)
+                )
+                drawRoundRect(
+                    color = if (enabled) VinylColors.ChampagneGold else VinylColors.DimText,
+                    topLeft = Offset(centerX - capW * 0.3f, thumbY - 1.5.dp.toPx()),
+                    size = Size(capW * 0.6f, 3.dp.toPx()),
+                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = String.format(Locale.US, "%+.1f", band.levelMb / 100f),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (enabled) VinylColors.ChampagneGold else VinylColors.DimText,
+            maxLines = 1
+        )
     }
 }
 
@@ -388,7 +609,7 @@ fun SleepTimerBottomSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("睡眠定时", style = MaterialTheme.typography.titleLarge, color = VinylColors.MistText, modifier = Modifier.weight(1f))
-                Text(statusText, style = MaterialTheme.typography.labelMedium, color = VinylColors.AmberGold)
+                Text(statusText, style = MaterialTheme.typography.labelMedium, color = VinylColors.ChampagneGold)
             }
 
             FlowRow(
@@ -461,7 +682,7 @@ fun PlaybackSpeedBottomSheet(
                 Text(
                     text = String.format(Locale.US, "%.2gx", uiState.playbackSpeed),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = VinylColors.AmberGold
+                    color = VinylColors.ChampagneGold
                 )
             }
 
@@ -477,7 +698,7 @@ fun PlaybackSpeedBottomSheet(
                         colors = SliderDefaults.colors(
                             thumbColor = VinylColors.ChampagneGold,
                             activeTrackColor = VinylColors.AmberGold,
-                            inactiveTrackColor = VinylColors.HairlineBorder
+                            inactiveTrackColor = VinylColors.SurfaceHighlight
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -545,7 +766,7 @@ fun CacheManagementBottomSheet(
                 Text(
                     text = formatMb(uiState.cacheStats.totalBytes),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = VinylColors.AmberGold
+                    color = VinylColors.ChampagneGold
                 )
             }
 
@@ -586,7 +807,7 @@ fun CacheManagementBottomSheet(
                 enabled = !uiState.isClearingCache && uiState.cacheStats.totalBytes > 0L,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = VinylColors.AmberGold,
-                    contentColor = VinylColors.ObsidianBg,
+                    contentColor = Color.White,
                     disabledContainerColor = VinylColors.ElevatedCard,
                     disabledContentColor = VinylColors.DimText
                 ),
@@ -632,9 +853,9 @@ fun ImportPlaylistDialog(
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Rounded.FileOpen, contentDescription = null, tint = VinylColors.AmberGold)
+                    Icon(Icons.Rounded.FileOpen, contentDescription = null, tint = VinylColors.ChampagneGold)
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("选择本地 M3U / JSON 文件", color = VinylColors.AmberGold)
+                    Text("选择本地 M3U / JSON 文件", color = VinylColors.ChampagneGold)
                 }
                 HorizontalDivider(color = VinylColors.SubtleDivider)
                 OutlinedTextField(
@@ -673,7 +894,7 @@ fun ImportPlaylistDialog(
                     onDismiss()
                 },
                 enabled = rawText.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = VinylColors.ObsidianBg)
+                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = Color.White)
             ) {
                 Text("导入", fontWeight = FontWeight.SemiBold)
             }
@@ -722,7 +943,7 @@ fun AddToPlaylistDialog(
                             onDismiss()
                         }
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "创建", tint = VinylColors.AmberGold)
+                        Icon(Icons.Rounded.Add, contentDescription = "创建", tint = VinylColors.ChampagneGold)
                     }
                 }
                 if (playlists.isNotEmpty()) {
@@ -826,7 +1047,7 @@ fun LocalScanFilterDialog(
         confirmButton = {
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = VinylColors.ObsidianBg)
+                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = Color.White)
             ) {
                 Text("完成", fontWeight = FontWeight.SemiBold)
             }

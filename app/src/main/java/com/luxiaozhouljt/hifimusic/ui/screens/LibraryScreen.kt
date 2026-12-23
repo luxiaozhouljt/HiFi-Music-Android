@@ -3,6 +3,7 @@ package com.luxiaozhouljt.hifimusic.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -102,6 +103,20 @@ fun LibraryScreen(
 
     val scopedAlbums = remember(scopedTracks) { TrackLibraryEngine.groupAlbums(scopedTracks) }
     val scopedArtists = remember(scopedTracks) { TrackLibraryEngine.groupArtists(scopedTracks) }
+    val displayedTracks = remember(scopedTracks, drillKind, drillTitle) {
+        when {
+            drillTitle == null -> scopedTracks
+            drillKind == "ARTIST" -> {
+                val target = drillTitle!!.trim().lowercase()
+                scopedTracks.filter { it.artist.trim().lowercase() == target }
+            }
+            drillKind == "FOLDER" -> {
+                val target = drillTitle!!.trim().lowercase()
+                scopedTracks.filter { it.folderName.ifBlank { "默认目录" }.trim().lowercase() == target }
+            }
+            else -> scopedTracks
+        }
+    }
 
     BackHandler(enabled = drillTitle != null) {
         drillTitle = null
@@ -112,6 +127,11 @@ fun LibraryScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(VinylColors.ObsidianBg)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
             .statusBarsPadding()
     ) {
         Row(
@@ -141,7 +161,7 @@ fun LibraryScreen(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${scopedTracks.size} 首",
+                    text = "${displayedTracks.size} 首",
                     style = MaterialTheme.typography.labelMedium,
                     color = VinylColors.MutedSlateText
                 )
@@ -214,15 +234,8 @@ fun LibraryScreen(
 
         when {
             drillTitle != null -> {
-                val filtered = remember(scopedTracks, drillKind, drillTitle) {
-                    when (drillKind) {
-                        "ARTIST" -> scopedTracks.filter { it.artist == drillTitle }
-                        "FOLDER" -> scopedTracks.filter { it.folderName == drillTitle }
-                        else -> scopedTracks
-                    }
-                }
                 LibraryTrackList(
-                    tracks = filtered,
+                    tracks = displayedTracks,
                     keyPrefix = "drill_${drillKind}_${drillTitle}",
                     uiState = uiState,
                     onPlayTracks = onPlayTracks,
@@ -445,7 +458,7 @@ private fun SimpleEmptyAction(
             Spacer(modifier = Modifier.height(14.dp))
             Button(
                 onClick = onAction,
-                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = VinylColors.ObsidianBg),
+                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = Color.White),
                 shape = RoundedCornerShape(20.dp)
             ) {
                 Text(actionLabel, fontWeight = FontWeight.SemiBold)

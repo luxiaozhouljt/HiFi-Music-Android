@@ -1,6 +1,7 @@
 package com.luxiaozhouljt.hifimusic.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -130,13 +131,14 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Sleek Borderless Search Input Capsule
+            // Sleek Midnight Echo Glass Search Capsule
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = VinylColors.SlateCard,
+                border = BorderStroke(0.8.dp, if (showingSearch) VinylColors.AmberGold.copy(alpha = 0.6f) else VinylColors.HairlineBorder),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .height(46.dp)
                     .clickable { searchActive = true }
             ) {
                 Row(
@@ -305,7 +307,7 @@ fun HomeScreen(
                             onClick = onGoScanLocal,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = VinylColors.AmberGold,
-                                contentColor = VinylColors.ObsidianBg
+                                contentColor = Color.White
                             ),
                             shape = RoundedCornerShape(22.dp),
                             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 0.dp),
@@ -342,11 +344,12 @@ fun HomeScreen(
                 val heroTrack = uiState.currentTrack ?: uiState.recentTracks.firstOrNull() ?: uiState.allTracks.first()
                 val ambient = rememberCoverAmbientColor(heroTrack.artworkUri)
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(22.dp),
                     color = VinylColors.SlateCard,
+                    border = BorderStroke(0.8.dp, VinylColors.HairlineBorder),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(22.dp))
                         .clickable {
                             if (uiState.currentTrack != null) onOpenNowPlaying()
                             else onPlayTracks(uiState.allTracks, 0)
@@ -424,7 +427,7 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .size(42.dp)
                                     .clip(CircleShape)
-                                    .background(VinylColors.AmberGold)
+                                    .background(VinylColors.PlayOrbGradient)
                                     .clickable {
                                         if (uiState.currentTrack != null) onOpenNowPlaying()
                                         else onPlayTracks(uiState.allTracks, 0)
@@ -434,7 +437,7 @@ fun HomeScreen(
                                 Icon(
                                     Icons.Rounded.PlayArrow,
                                     contentDescription = "播放",
-                                    tint = VinylColors.ObsidianBg,
+                                    tint = Color.White,
                                     modifier = Modifier.size(24.dp)
                                 )
                             }

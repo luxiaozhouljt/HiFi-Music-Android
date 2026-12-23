@@ -121,6 +121,11 @@ object TrackLibraryEngine {
     private fun buildCanonicalSignature(track: Track): String {
         val normTitle = normalizeText(track.title)
         val normArtist = normalizeText(track.artist)
+        // Remote server tracks with distinct song IDs on the same server are distinct catalog entries
+        // (e.g. studio vs live album releases with same name) and must not be silently collapsed.
+        if (!track.remoteServerId.isNullOrBlank() && !track.remoteSongId.isNullOrBlank()) {
+            return "remote:${track.remoteServerId}|${track.remoteSongId}"
+        }
         // Only merge across URIs if title+artist are meaningful and durations are within 2 seconds
         if (normTitle.isEmpty() || normArtist.isEmpty() || normArtist == "未知艺术家" || track.durationMs <= 0L) {
             return "uri:${track.uri.trim().lowercase(Locale.ROOT)}"

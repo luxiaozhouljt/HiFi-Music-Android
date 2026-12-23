@@ -1,5 +1,6 @@
 package com.luxiaozhouljt.hifimusic.player
 
+import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,21 +21,24 @@ data class EqualizerUiState(
     val minLevelMb: Int = -1500,
     val maxLevelMb: Int = 1500,
     val bands: List<EqBandState> = emptyList(),
-    val presets: List<String> = listOf("原声平直", "黑胶暖声", "人声通透", "深沉低频", "古典大厅", "自定义"),
-    val selectedPresetIndex: Int = 0
+    val presets: List<String> = listOf("原声平直", "深沉低频", "人声通透", "暗夜暖声", "古典大厅", "自定义"),
+    val selectedPresetIndex: Int = 0,
+    val bassBoostSupported: Boolean = false,
+    val bassBoostEnabled: Boolean = false,
+    val bassBoostStrength: Int = 450 // 0..1000
 )
 
 /**
- * Real hardware audio equalizer bound directly to [ExoPlayer.audioSessionId].
+ * Real hardware audio equalizer + BassBoost bound directly to [ExoPlayer.audioSessionId].
  * Safely catches ROM-level AudioFX denials and exposes clean immutable [StateFlow] updates.
  */
 object HardwareEqualizerManager {
 
     private val customPresets: List<Pair<String, FloatArray>> = listOf(
         "原声平直" to floatArrayOf(0f, 0f, 0f, 0f, 0f),
-        "黑胶暖声" to floatArrayOf(0.32f, 0.22f, 0.08f, -0.08f, -0.14f),
-        "人声通透" to floatArrayOf(-0.12f, 0.06f, 0.36f, 0.28f, 0.12f),
         "深沉低频" to floatArrayOf(0.55f, 0.35f, 0.0f, 0.08f, 0.14f),
+        "人声通透" to floatArrayOf(-0.12f, 0.06f, 0.36f, 0.28f, 0.12f),
+        "暗夜暖声" to floatArrayOf(0.32f, 0.22f, 0.08f, -0.08f, -0.14f),
         "古典大厅" to floatArrayOf(0.18f, 0.08f, -0.05f, 0.22f, 0.34f),
         "自定义" to floatArrayOf(0f, 0f, 0f, 0f, 0f)
     )
@@ -46,11 +50,16 @@ object HardwareEqualizerManager {
     private var equalizer: Equalizer? = null
 
     @Volatile
+    private var bassBoost: BassBoost? = null
+
+    @Volatile
     private var currentSessionId: Int = 0
 
     private var desiredEnabled: Boolean = false
     private var desiredPresetIndex: Int = 0
     private var desiredBandLevelsMb: List<Int> = emptyList()
+    private var desiredBassBoostEnabled: Boolean = false
+    private var desiredBassBoostStrength: Int = 450
 
     @Synchronized
     fun configureSavedSettings(enabled: Boolean, presetIndex: Int, bandLevelsMb: List<Int>) {
@@ -78,6 +87,14 @@ object HardwareEqualizerManager {
         try {
             val eq = Equalizer(0, audioSessionId)
             equalizer = eq
+            bassBoost = runCatching {
+                BassBoost(0, audioSessionId).apply {
+                    if (strengthSupported) {
+                        setStrength(desiredBassBoostStrength.coerceIn(0, 1000).toShort())
+                    }
+                    enabled = desiredBassBoostEnabled && desiredEnabled
+                }
+            }.getOrNull()
             applyDesiredSettingsLocked()
         } catch (t: Throwable) {
             releaseInternal()
@@ -101,6 +118,7 @@ object HardwareEqualizerManager {
         }
         runCatching {
             eq.enabled = enabled
+            runCatching { bassBoost?.enabled = enabled && desiredBassBoostEnabled }
             publishSnapshotLocked(eq)
         }.onFailure {
             _state.value = _state.value.copy(
@@ -108,6 +126,43 @@ object HardwareEqualizerManager {
                 unavailableReason = "均衡器切换失败，请检查系统音效占用",
                 enabled = false
             )
+        }
+    }
+
+    @Synchronized
+    fun setBassBoostEnabled(enabled: Boolean) {
+        desiredBassBoostEnabled = enabled
+        val bb = bassBoost
+        if (bb != null) {
+            runCatching {
+                if (bb.strengthSupported) {
+                    bb.setStrength(desiredBassBoostStrength.coerceIn(0, 1000).toShort())
+                }
+                bb.enabled = enabled
+            }
+        }
+        val eq = equalizer
+        if (eq != null) {
+            publishSnapshotLocked(eq)
+        } else {
+            _state.value = _state.value.copy(bassBoostEnabled = enabled)
+        }
+    }
+
+    @Synchronized
+    fun setBassBoostStrength(strength: Int) {
+        val clamped = strength.coerceIn(0, 1000)
+        desiredBassBoostStrength = clamped
+        runCatching {
+            bassBoost?.let { bb ->
+                if (bb.strengthSupported) bb.setStrength(clamped.toShort())
+            }
+        }
+        val eq = equalizer
+        if (eq != null) {
+            publishSnapshotLocked(eq)
+        } else {
+            _state.value = _state.value.copy(bassBoostStrength = clamped)
         }
     }
 
@@ -206,6 +261,7 @@ object HardwareEqualizerManager {
                 levelMb = levelMb
             )
         }
+        val bb = bassBoost
         _state.value = EqualizerUiState(
             isSupported = true,
             unavailableReason = null,
@@ -214,12 +270,17 @@ object HardwareEqualizerManager {
             maxLevelMb = range[1].toInt(),
             bands = bands,
             presets = customPresets.map { it.first },
-            selectedPresetIndex = desiredPresetIndex
+            selectedPresetIndex = desiredPresetIndex,
+            bassBoostSupported = bb != null,
+            bassBoostEnabled = runCatching { bb?.enabled == true }.getOrDefault(desiredBassBoostEnabled),
+            bassBoostStrength = desiredBassBoostStrength
         )
     }
 
     private fun releaseInternal() {
         runCatching { equalizer?.release() }
+        runCatching { bassBoost?.release() }
         equalizer = null
+        bassBoost = null
     }
 }

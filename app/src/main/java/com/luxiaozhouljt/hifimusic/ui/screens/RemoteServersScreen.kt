@@ -1,6 +1,9 @@
 package com.luxiaozhouljt.hifimusic.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -87,6 +91,11 @@ fun RemoteServersScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(VinylColors.ObsidianBg)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
             .statusBarsPadding()
     ) {
         Row(
@@ -113,7 +122,7 @@ fun RemoteServersScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(
                         onClick = { showAddDialog = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = VinylColors.ObsidianBg),
+                        colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = Color.White),
                         shape = RoundedCornerShape(20.dp)
                     ) {
                         Text("添加服务器", fontWeight = FontWeight.SemiBold)
@@ -134,6 +143,7 @@ fun RemoteServersScreen(
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = VinylColors.SlateCard,
+                        border = BorderStroke(0.8.dp, VinylColors.HairlineBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -194,12 +204,12 @@ fun RemoteServersScreen(
                                 Button(
                                     onClick = { onSyncServer(srv.id) },
                                     enabled = !isSyncing,
-                                    colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = VinylColors.ObsidianBg),
+                                    colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = Color.White),
                                     shape = RoundedCornerShape(12.dp),
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                                 ) {
                                     if (isSyncing) {
-                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = VinylColors.ObsidianBg)
+                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Color.White)
                                     } else {
                                         Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(15.dp))
                                     }
@@ -392,7 +402,7 @@ private fun AddEditServerDialog(
                         Switch(
                             checked = wifiRaw,
                             onCheckedChange = { wifiRaw = it },
-                            colors = SwitchDefaults.colors(checkedThumbColor = VinylColors.ObsidianBg, checkedTrackColor = VinylColors.AmberGold)
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = VinylColors.AmberGold)
                         )
                     }
                     Text("移动网络码率", style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText)
@@ -454,7 +464,7 @@ private fun AddEditServerDialog(
             Button(
                 onClick = { onSave(buildConfig()) },
                 enabled = baseUrl.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = VinylColors.ObsidianBg)
+                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = Color.White)
             ) {
                 Text("保存", fontWeight = FontWeight.SemiBold)
             }
