@@ -28,6 +28,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 
 data class CacheStats(
     val audioCacheBytes: Long = 0L,
@@ -40,6 +42,16 @@ data class ResolvedStreamSpec(
     val uri: String,
     val cacheKey: String,
     val isAlreadyCached: Boolean
+)
+
+data class OfflineCacheProgressUpdate(
+    val completedTracks: Int,
+    val totalTracks: Int,
+    val currentTrack: Track,
+    val bytesCached: Long,
+    val totalBytes: Long,
+    val currentTrackPercent: Int,
+    val overallPercent: Int
 )
 
 @OptIn(UnstableApi::class)
@@ -87,9 +99,16 @@ object AudioCacheHolder {
         }
     }
 
+    /**
+     * Builds a Media3 [CacheDataSource.Factory].
+     * - When [allowCacheWrite] is `false` (playback mode), ExoPlayer reads from explicit offline cache
+     *   if available, and otherwise streams directly online WITHOUT silently caching tracks to disk.
+     * - When [allowCacheWrite] is `true` (explicit download mode), writes downloaded audio into [SimpleCache].
+     */
     fun createHttpCacheDataSourceFactory(
         context: Context,
-        networkTransferListener: TransferListener? = null
+        networkTransferListener: TransferListener? = null,
+        allowCacheWrite: Boolean = false
     ): CacheDataSource.Factory {
         val okHttpFactory = OkHttpDataSource.Factory(sharedOkHttpClient)
             .setUserAgent("XingXian/${BuildConfig.VERSION_NAME} (Android; Media3)")
@@ -100,6 +119,11 @@ object AudioCacheHolder {
         return CacheDataSource.Factory()
             .setCache(getSimpleCache(context.applicationContext))
             .setUpstreamDataSourceFactory(okHttpFactory)
+            .apply {
+                if (!allowCacheWrite) {
+                    setCacheWriteDataSinkFactory(null)
+                }
+            }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
 
@@ -216,7 +240,12 @@ object AudioCacheHolder {
         networkTransferListener: TransferListener
     ): DataSource.Factory {
         val appContext = context.applicationContext
-        val cacheFactory = createHttpCacheDataSourceFactory(appContext, networkTransferListener)
+        // Read-only cache for playback: never auto-caches unrequested songs during normal streaming.
+        val cacheFactory = createHttpCacheDataSourceFactory(
+            context = appContext,
+            networkTransferListener = networkTransferListener,
+            allowCacheWrite = false
+        )
         val localFactory = DefaultDataSource.Factory(appContext)
 
         return DataSource.Factory {
@@ -232,38 +261,111 @@ object AudioCacheHolder {
         tracks: List<Track>,
         servers: List<RemoteServerConfig>,
         isOnWifi: Boolean,
-        onTrackDone: (doneCount: Int, totalCount: Int, track: Track) -> Unit
+        cancelFlag: AtomicBoolean,
+        onProgress: (OfflineCacheProgressUpdate) -> Unit,
+        onTrackSucceeded: suspend (Track) -> Unit
     ): Int = withContext(Dispatchers.IO) {
         val remoteTracks = tracks.filter { it.isRemoteStream }
         if (remoteTracks.isEmpty()) return@withContext 0
 
         val cache = getSimpleCache(context)
-        val cacheDataSource = createHttpCacheDataSourceFactory(context).createDataSourceForDownloading()
+        val cacheDataSource = createHttpCacheDataSourceFactory(
+            context = context,
+            allowCacheWrite = true
+        ).createDataSourceForDownloading()
+
         var succeeded = 0
+        val total = remoteTracks.size
+
         remoteTracks.forEachIndexed { idx, track ->
+            if (cancelFlag.get()) return@withContext succeeded
+
             val streamSpec = resolveStreamSpec(context, track, servers, isOnWifi)
+            onProgress(
+                OfflineCacheProgressUpdate(
+                    completedTracks = idx,
+                    totalTracks = total,
+                    currentTrack = track,
+                    bytesCached = 0L,
+                    totalBytes = 0L,
+                    currentTrackPercent = if (streamSpec.isAlreadyCached) 100 else 0,
+                    overallPercent = ((idx * 100f) / total).roundToInt().coerceIn(0, 100)
+                )
+            )
+
             val ok = if (streamSpec.isAlreadyCached) {
                 true
             } else if (streamSpec.uri.startsWith("http://", true) || streamSpec.uri.startsWith("https://", true)) {
-                runCatching {
+                var lastEmitNs = 0L
+                val progressListener = CacheWriter.ProgressListener { requestLength, bytesCached, _ ->
+                    if (cancelFlag.get()) throw java.io.InterruptedIOException("Offline cache canceled")
+                    val now = System.nanoTime()
+                    val pct = if (requestLength > 0L) {
+                        ((bytesCached * 100.0) / requestLength).roundToInt().coerceIn(0, 100)
+                    } else {
+                        0
+                    }
+                    if (now - lastEmitNs >= 180_000_000L || pct == 100) {
+                        lastEmitNs = now
+                        val overall = (((idx + pct / 100f) / total) * 100f).roundToInt().coerceIn(0, 100)
+                        onProgress(
+                            OfflineCacheProgressUpdate(
+                                completedTracks = idx,
+                                totalTracks = total,
+                                currentTrack = track,
+                                bytesCached = bytesCached,
+                                totalBytes = requestLength.coerceAtLeast(0L),
+                                currentTrackPercent = pct,
+                                overallPercent = overall
+                            )
+                        )
+                    }
+                }
+                val result = runCatching {
                     val dataSpec = DataSpec.Builder()
                         .setUri(Uri.parse(streamSpec.uri))
                         .setKey(streamSpec.cacheKey)
                         .build()
-                    val writer = CacheWriter(cacheDataSource, dataSpec, null, null)
+                    val writer = CacheWriter(cacheDataSource, dataSpec, null, progressListener)
                     writer.cache()
-                    isCacheKeyComplete(cache, streamSpec.cacheKey)
+                    !cancelFlag.get() && isCacheKeyComplete(cache, streamSpec.cacheKey)
                 }.getOrDefault(false)
+
+                if (!result) {
+                    // Clean up any partial bytes if canceled or failed mid-download
+                    runCatching { cache.removeResource(streamSpec.cacheKey) }
+                }
+                result
             } else {
                 false
             }
-            if (ok) succeeded++
-            onTrackDone(idx + 1, remoteTracks.size, track)
+
+            if (ok && !cancelFlag.get()) {
+                succeeded++
+                onTrackSucceeded(track)
+            }
+
+            onProgress(
+                OfflineCacheProgressUpdate(
+                    completedTracks = idx + 1,
+                    totalTracks = total,
+                    currentTrack = track,
+                    bytesCached = 0L,
+                    totalBytes = 0L,
+                    currentTrackPercent = if (ok) 100 else 0,
+                    overallPercent = (((idx + 1) * 100f) / total).roundToInt().coerceIn(0, 100)
+                )
+            )
         }
         succeeded
     }
 
-    fun findCachedTrackKeys(context: Context, tracks: List<Track>): Set<String> {
+    fun findCachedTrackKeys(
+        context: Context,
+        tracks: List<Track>,
+        explicitOfflineKeys: Set<String>
+    ): Set<String> {
+        if (explicitOfflineKeys.isEmpty()) return emptySet()
         val cache = runCatching { getSimpleCache(context) }.getOrNull() ?: return emptySet()
         val allKeys = runCatching { cache.keys.toList() }.getOrDefault(emptyList())
         if (allKeys.isEmpty()) return emptySet()
@@ -286,11 +388,49 @@ object AudioCacheHolder {
 
         val cachedTrackKeys = HashSet<String>()
         tracks.forEach { track ->
-            if (track.isRemoteStream && track.stableKey in completedBaseKeys) {
+            if (track.isRemoteStream &&
+                track.stableKey in explicitOfflineKeys &&
+                track.stableKey in completedBaseKeys
+            ) {
                 cachedTrackKeys += track.stableKey
             }
         }
         return cachedTrackKeys
+    }
+
+    suspend fun removeCachedTrack(context: Context, track: Track) = withContext(Dispatchers.IO) {
+        val cache = runCatching { getSimpleCache(context) }.getOrNull() ?: return@withContext
+        val prefix = "${track.stableKey}:"
+        val matching = runCatching {
+            cache.keys.filter { it == track.stableKey || it.startsWith(prefix) }
+        }.getOrDefault(emptyList())
+        matching.forEach { key ->
+            runCatching { cache.removeResource(key) }
+        }
+    }
+
+    /**
+     * Purges any leftover auto-cached audio spans from previous versions that were NOT explicitly
+     * requested via the Offline Cache button.
+     */
+    suspend fun purgeUnrequestedAudioCache(
+        context: Context,
+        explicitOfflineKeys: Set<String>
+    ) = withContext(Dispatchers.IO) {
+        val cache = runCatching { getSimpleCache(context) }.getOrNull() ?: return@withContext
+        val allKeys = runCatching { cache.keys.toList() }.getOrDefault(emptyList())
+        for (key in allKeys) {
+            val lastColon = key.lastIndexOf(':')
+            val baseKey = if (lastColon > 0) {
+                val suffix = key.substring(lastColon + 1)
+                if (suffix == "raw" || suffix.startsWith("mp3_")) key.substring(0, lastColon) else key
+            } else {
+                key
+            }
+            if (baseKey !in explicitOfflineKeys && key !in explicitOfflineKeys) {
+                runCatching { cache.removeResource(key) }
+            }
+        }
     }
 
     suspend fun computeCacheStats(context: Context): CacheStats = withContext(Dispatchers.IO) {

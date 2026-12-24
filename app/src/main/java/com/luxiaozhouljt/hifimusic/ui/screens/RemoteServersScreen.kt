@@ -122,10 +122,10 @@ fun RemoteServersScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(
                         onClick = { showAddDialog = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = Color.White),
-                        shape = RoundedCornerShape(20.dp)
+                        colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AcidLime, contentColor = VinylColors.OnAcidLime),
+                        shape = RoundedCornerShape(999.dp)
                     ) {
-                        Text("添加服务器", fontWeight = FontWeight.SemiBold)
+                        Text("添加服务器", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -204,17 +204,17 @@ fun RemoteServersScreen(
                                 Button(
                                     onClick = { onSyncServer(srv.id) },
                                     enabled = !isSyncing,
-                                    colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = Color.White),
-                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AcidLime, contentColor = VinylColors.OnAcidLime),
+                                    shape = RoundedCornerShape(999.dp),
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                                 ) {
                                     if (isSyncing) {
-                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Color.White)
+                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = VinylColors.OnAcidLime)
                                     } else {
                                         Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(15.dp))
                                     }
                                     Spacer(modifier = Modifier.width(5.dp))
-                                    Text(if (isSyncing) "同步中" else "同步", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(if (isSyncing) "同步中" else "同步", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                                 }
 
                                 TextButton(onClick = { onTestServer(srv) {} }) {
@@ -402,7 +402,7 @@ private fun AddEditServerDialog(
                         Switch(
                             checked = wifiRaw,
                             onCheckedChange = { wifiRaw = it },
-                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = VinylColors.AmberGold)
+                            colors = SwitchDefaults.colors(checkedThumbColor = VinylColors.OnAcidLime, checkedTrackColor = VinylColors.AcidLime)
                         )
                     }
                     Text("移动网络码率", style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText)
@@ -464,9 +464,9 @@ private fun AddEditServerDialog(
             Button(
                 onClick = { onSave(buildConfig()) },
                 enabled = baseUrl.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = Color.White)
+                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AcidLime, contentColor = VinylColors.OnAcidLime)
             ) {
-                Text("保存", fontWeight = FontWeight.SemiBold)
+                Text("保存", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {

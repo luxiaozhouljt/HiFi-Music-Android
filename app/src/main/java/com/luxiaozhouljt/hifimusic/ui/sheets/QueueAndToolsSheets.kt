@@ -316,8 +316,8 @@ fun EqualizerBottomSheet(
                     onCheckedChange = onSetEqEnabled,
                     enabled = eq.isSupported,
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = VinylColors.AmberGold,
+                        checkedThumbColor = VinylColors.OnAcidLime,
+                        checkedTrackColor = VinylColors.AcidLime,
                         uncheckedThumbColor = VinylColors.MutedSlateText,
                         uncheckedTrackColor = VinylColors.ElevatedCard
                     )
@@ -427,8 +427,8 @@ fun EqualizerBottomSheet(
                                 checked = eq.bassBoostEnabled,
                                 onCheckedChange = onSetBassBoostEnabled,
                                 colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = VinylColors.AmberGold,
+                                    checkedThumbColor = VinylColors.OnAcidLime,
+                                    checkedTrackColor = VinylColors.AcidLime,
                                     uncheckedThumbColor = VinylColors.MutedSlateText,
                                     uncheckedTrackColor = VinylColors.ElevatedCard
                                 )
@@ -592,7 +592,7 @@ private fun StereoBalanceControl(
         Text(
             text = readout,
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = Color(0xFF818CF8)
+            color = VinylColors.AcidLime
         )
     }
 }
@@ -714,13 +714,13 @@ private fun VerticalEqFaderColumn(
                     )
                 }
                 drawRoundRect(
-                    color = if (enabled) Color(0xFF212842) else Color(0xFF1A1F33),
+                    color = if (enabled) Color(0xFF22262C) else Color(0xFF1A1D22),
                     topLeft = Offset(centerX - capW / 2f, thumbY - capH / 2f),
                     size = Size(capW, capH),
                     cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
                 )
                 drawRoundRect(
-                    color = if (enabled) VinylColors.ChampagneGold else VinylColors.DimText,
+                    color = if (enabled) VinylColors.AcidLime else VinylColors.DimText,
                     topLeft = Offset(centerX - capW * 0.28f, thumbY - 1.5.dp.toPx()),
                     size = Size(capW * 0.56f, 3.dp.toPx()),
                     cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
@@ -971,12 +971,12 @@ fun CacheManagementBottomSheet(
                 onClick = onClearCaches,
                 enabled = !uiState.isClearingCache && uiState.cacheStats.totalBytes > 0L,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = VinylColors.AmberGold,
-                    contentColor = Color.White,
+                    containerColor = VinylColors.AcidLime,
+                    contentColor = VinylColors.OnAcidLime,
                     disabledContainerColor = VinylColors.ElevatedCard,
                     disabledContentColor = VinylColors.DimText
                 ),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(999.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(46.dp)
@@ -1059,9 +1059,9 @@ fun ImportPlaylistDialog(
                     onDismiss()
                 },
                 enabled = rawText.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = Color.White)
+                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AcidLime, contentColor = VinylColors.OnAcidLime)
             ) {
-                Text("导入", fontWeight = FontWeight.SemiBold)
+                Text("导入", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -1201,7 +1201,10 @@ fun LocalScanFilterDialog(
                             Checkbox(
                                 checked = folder in excludedFolders,
                                 onCheckedChange = { onToggleFolder(folder) },
-                                colors = CheckboxDefaults.colors(checkedColor = VinylColors.AmberGold)
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = VinylColors.AcidLime,
+                                    checkmarkColor = VinylColors.OnAcidLime
+                                )
                             )
                             Text(folder, color = VinylColors.MistText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -1212,9 +1215,9 @@ fun LocalScanFilterDialog(
         confirmButton = {
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = Color.White)
+                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AcidLime, contentColor = VinylColors.OnAcidLime)
             ) {
-                Text("完成", fontWeight = FontWeight.SemiBold)
+                Text("完成", fontWeight = FontWeight.Bold)
             }
         }
     )

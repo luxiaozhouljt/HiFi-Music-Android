@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,12 +34,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -95,29 +96,24 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import com.luxiaozhouljt.hifimusic.core.lyrics.LrcParser
 import com.luxiaozhouljt.hifimusic.core.model.LyricLine
 import com.luxiaozhouljt.hifimusic.core.model.PlaybackMode
 import com.luxiaozhouljt.hifimusic.core.model.Track
 import com.luxiaozhouljt.hifimusic.ui.components.FluidCoverBackdrop
-import com.luxiaozhouljt.hifimusic.ui.components.MidnightOrbitalDisc
-import com.luxiaozhouljt.hifimusic.ui.components.MidnightWaveformBar
-import com.luxiaozhouljt.hifimusic.ui.components.QualityBadgePill
 import com.luxiaozhouljt.hifimusic.ui.components.rememberCoverAmbientColor
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
 import com.luxiaozhouljt.hifimusic.viewmodel.MusicUiState
@@ -127,11 +123,17 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private enum class PlayerStageTab(val label: String) {
-    DISC("唱片"),
-    LYRICS("歌词")
+private enum class PlayerStageTab {
+    COVER,
+    LYRICS
 }
 
+/**
+ * Exact KIP Playing Screen:
+ * Matte carbon black + top-right olive-lime ambient radiance, large crisp rounded-square artwork
+ * (tap to flip seamlessly to synced LRC lyrics), left-aligned title & artist, horizontal dark pill tags
+ * with Queue pill, crisp white linear scrubber, and 5-button transport row with signature olive-lime halo Play/Pause orb.
+ */
 @Composable
 fun NowPlayingScreen(
     uiState: MusicUiState,
@@ -153,7 +155,7 @@ fun NowPlayingScreen(
 ) {
     val track = uiState.currentTrack ?: return
     val haptic = LocalHapticFeedback.current
-    var stageTab by rememberSaveable { mutableStateOf(PlayerStageTab.DISC) }
+    var stageTab by rememberSaveable { mutableStateOf(PlayerStageTab.COVER) }
     var showAudioInfo by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
 
@@ -168,7 +170,7 @@ fun NowPlayingScreen(
     val animatedOffsetY by animateFloatAsState(
         targetValue = dismissDragY,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "npDismissY"
+        label = "kipDismissY"
     )
 
     val isFav = track.stableKey in uiState.favoriteKeys
@@ -180,7 +182,6 @@ fun NowPlayingScreen(
     val isCached = track.stableKey in uiState.cachedTrackKeys
     val isCachingNow = uiState.preCacheProgress.active && track.stableKey in uiState.preCacheProgress.trackKeys
 
-    // Consume ALL background touches so clicks can NEVER pass through to underlying screens!
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -205,7 +206,7 @@ fun NowPlayingScreen(
                 .padding(horizontal = 24.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Minimal Midnight Echo Top Bar (swipe down to collapse)
+            // Exact KIP Minimal Top Bar: < / Down chevron on left, Heart + More on right
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -228,30 +229,47 @@ fun NowPlayingScreen(
                         .width(36.dp)
                         .height(3.5.dp)
                         .clip(CircleShape)
-                        .background(VinylColors.ChampagneGold.copy(alpha = 0.25f))
+                        .background(Color.White.copy(alpha = 0.22f))
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onCollapse, modifier = Modifier.size(38.dp)) {
+                    IconButton(onClick = onCollapse, modifier = Modifier.size(40.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
                             contentDescription = "收起",
-                            tint = VinylColors.MistText.copy(alpha = 0.85f),
+                            tint = VinylColors.MistText,
                             modifier = Modifier.size(28.dp)
                         )
                     }
 
                     Spacer(modifier = Modifier.weight(1f))
 
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onToggleFavorite(track)
+                        },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = "收藏",
+                            tint = if (isFav) VinylColors.AcidLime else VinylColors.MistText,
+                            modifier = Modifier
+                                .scale(favScale)
+                                .size(23.dp)
+                        )
+                    }
+
                     Box {
-                        IconButton(onClick = { showMoreMenu = true }, modifier = Modifier.size(38.dp)) {
+                        IconButton(onClick = { showMoreMenu = true }, modifier = Modifier.size(40.dp)) {
                             Icon(
                                 imageVector = Icons.Rounded.MoreHoriz,
                                 contentDescription = "更多",
-                                tint = VinylColors.MistText.copy(alpha = 0.88f)
+                                tint = VinylColors.MistText
                             )
                         }
                         DropdownMenu(
@@ -261,7 +279,7 @@ fun NowPlayingScreen(
                         ) {
                             DropdownMenuItem(
                                 text = { Text("播放倍速 (${String.format(Locale.US, "%.2gx", uiState.playbackSpeed)})", color = VinylColors.MistText) },
-                                leadingIcon = { Icon(Icons.Rounded.Speed, contentDescription = null, tint = VinylColors.ChampagneGold) },
+                                leadingIcon = { Icon(Icons.Rounded.Speed, contentDescription = null, tint = VinylColors.AcidLime) },
                                 onClick = {
                                     showMoreMenu = false
                                     onOpenPlaybackSpeed()
@@ -269,7 +287,7 @@ fun NowPlayingScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text("睡眠定时", color = VinylColors.MistText) },
-                                leadingIcon = { Icon(Icons.Rounded.Bedtime, contentDescription = null, tint = VinylColors.ChampagneGold) },
+                                leadingIcon = { Icon(Icons.Rounded.Bedtime, contentDescription = null, tint = VinylColors.AcidLime) },
                                 onClick = {
                                     showMoreMenu = false
                                     onOpenSleepTimer()
@@ -296,7 +314,7 @@ fun NowPlayingScreen(
                 }
             }
 
-            // Center Stage: Midnight Echo Orbital Luminous Disc OR Depth-Faded Lyrics
+            // Center Stage: Exact KIP Large Rounded-Square Cover Artwork OR Synced LRC Lyrics
             var stageDragX by remember { mutableFloatStateOf(0f) }
             val swipeSkipModifier = Modifier.pointerInput(track.stableKey) {
                 detectHorizontalDragGestures(
@@ -322,46 +340,46 @@ fun NowPlayingScreen(
                     .weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                AnimatedContent(targetState = stageTab, label = "npStage") { tab ->
+                AnimatedContent(targetState = stageTab, label = "kipStage") { tab ->
                     when (tab) {
-                        PlayerStageTab.DISC -> {
+                        PlayerStageTab.COVER -> {
                             BoxWithConstraints(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .then(swipeSkipModifier),
                                 contentAlignment = Alignment.Center
                             ) {
-                                val adaptiveDiscSize = minOf(maxWidth, maxHeight - 30.dp)
-                                    .coerceIn(188.dp, 276.dp)
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    MidnightOrbitalDisc(
-                                        artworkUri = track.artworkUri,
-                                        progress = progress,
-                                        isPlaying = uiState.isPlaying,
-                                        discSize = adaptiveDiscSize,
-                                        modifier = Modifier.clickable(
+                                val coverSize = minOf(maxWidth, maxHeight - 16.dp).coerceIn(200.dp, 328.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(coverSize)
+                                        .shadow(28.dp, RoundedCornerShape(20.dp))
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .border(0.9.dp, VinylColors.HairlineBorder, RoundedCornerShape(20.dp))
+                                        .background(VinylColors.ElevatedCard)
+                                        .clickable(
                                             interactionSource = remember { MutableInteractionSource() },
                                             indication = null
                                         ) {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             stageTab = PlayerStageTab.LYRICS
-                                        }
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = buildAnnotatedString {
-                                            withStyle(SpanStyle(color = Color(0xFF818CF8), fontWeight = FontWeight.Medium)) {
-                                                append(Track.formatDuration(displayPosMs))
-                                            }
-                                            withStyle(SpanStyle(color = VinylColors.DimText)) {
-                                                append(" / ${Track.formatDuration(effectiveDuration)}")
-                                            }
                                         },
-                                        style = MaterialTheme.typography.labelMedium
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Album,
+                                        contentDescription = null,
+                                        tint = VinylColors.AcidLime.copy(alpha = 0.28f),
+                                        modifier = Modifier.size(76.dp)
                                     )
+                                    if (!track.artworkUri.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = track.artworkUri,
+                                            contentDescription = track.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -375,7 +393,7 @@ fun NowPlayingScreen(
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSeekTo(target)
                                 },
-                                onTapSwitchBack = { stageTab = PlayerStageTab.DISC },
+                                onTapSwitchBack = { stageTab = PlayerStageTab.COVER },
                                 onImportLyrics = onImportLyrics
                             )
                         }
@@ -383,101 +401,138 @@ fun NowPlayingScreen(
                 }
             }
 
-            // Granular Error Recovery Banner
             AnimatedVisibility(visible = uiState.playbackError != null, enter = fadeIn(), exit = fadeOut()) {
                 uiState.playbackError?.let { error ->
                     CompactErrorBar(error = error, onRetry = onRetryError, onSkipNext = onSkipNext)
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Track Title + Artist + Quality Badge + Favorite Heart
-            Row(
+            // Exact KIP Left-Aligned Track Title & Artist
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalAlignment = Alignment.Start
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
                         text = track.title,
                         style = MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 21.sp,
+                            fontSize = 22.sp,
                             fontWeight = FontWeight.Bold
                         ),
                         color = VinylColors.MistText,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { showAudioInfo = true }
-                    ) {
-                        Text(
-                            text = track.artist,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = VinylColors.MutedSlateText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+                    if (uiState.isBuffering) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 1.8.dp,
+                            color = VinylColors.AcidLime
                         )
-                        QualityBadgePill(quality = track.qualityInfo)
-                        if (isCached) {
-                            Icon(
-                                imageVector = Icons.Rounded.CloudDone,
-                                contentDescription = null,
-                                tint = VinylColors.LosslessEmerald,
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
-                        if (uiState.isBuffering) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(12.dp),
-                                strokeWidth = 1.6.dp,
-                                color = VinylColors.CyanSpark
-                            )
-                            val speed = formatTransferSpeed(uiState.networkBytesPerSec)
-                            if (speed != null) {
-                                Text(speed, style = MaterialTheme.typography.labelSmall, color = VinylColors.ChampagneGold)
-                            }
+                        val speed = formatTransferSpeed(uiState.networkBytesPerSec)
+                        if (speed != null) {
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(speed, style = MaterialTheme.typography.labelSmall, color = VinylColors.AcidLime)
                         }
                     }
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                IconButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onToggleFavorite(track)
-                    }
-                ) {
-                    Icon(
-                        imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = "收藏",
-                        tint = if (isFav) VinylColors.VioletBright else VinylColors.MutedSlateText,
-                        modifier = Modifier
-                            .scale(favScale)
-                            .size(25.dp)
-                    )
-                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = track.artist,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
+                    color = VinylColors.MutedSlateText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Signature Midnight Echo 56-bar Tapered Waveform
-            MidnightWaveformBar(
-                progress = progress,
-                isPlaying = uiState.isPlaying,
-                seedKey = track.stableKey.hashCode(),
-                height = 30.dp
-            )
+            // Exact KIP Signature Horizontal Dark Metadata & Action Pill Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LazyRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item(key = "pill_quality") {
+                        KipPlayerPill(
+                            label = track.qualityInfo.badgeText,
+                            active = false,
+                            onClick = { showAudioInfo = true }
+                        )
+                    }
+                    item(key = "pill_lyrics") {
+                        KipPlayerPill(
+                            label = "歌词",
+                            icon = Icons.Rounded.Lyrics,
+                            active = stageTab == PlayerStageTab.LYRICS,
+                            onClick = {
+                                stageTab = if (stageTab == PlayerStageTab.LYRICS) PlayerStageTab.COVER else PlayerStageTab.LYRICS
+                            }
+                        )
+                    }
+                    item(key = "pill_eq") {
+                        KipPlayerPill(
+                            label = "音效",
+                            icon = Icons.Rounded.GraphicEq,
+                            active = uiState.equalizer.enabled || uiState.equalizer.bassBoostEnabled,
+                            onClick = onOpenEqualizer
+                        )
+                    }
+                    item(key = "pill_playlist") {
+                        KipPlayerPill(
+                            label = "歌单",
+                            icon = Icons.Rounded.PlaylistAdd,
+                            active = false,
+                            onClick = { onAddToPlaylist(track) }
+                        )
+                    }
+                    if (track.isRemoteStream) {
+                        item(key = "pill_cache") {
+                            val cacheLabel = when {
+                                isCachingNow -> "缓存 ${uiState.preCacheProgress.currentTrackPercent}%"
+                                isCached -> "已缓存"
+                                else -> "离线缓存"
+                            }
+                            KipPlayerPill(
+                                label = cacheLabel,
+                                icon = if (isCached) Icons.Rounded.CloudDone else Icons.Rounded.CloudDownload,
+                                active = isCached || isCachingNow,
+                                onClick = {
+                                    if (!isCachingNow) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onCacheCurrentTrack(track)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
 
-            Spacer(modifier = Modifier.height(8.dp))
+                // Right-pinned KIP Queue Pill
+                KipPlayerPill(
+                    label = "队列",
+                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                    active = false,
+                    onClick = onOpenQueue
+                )
+            }
 
-            // Ultra-Sleek Custom Linear Scrubber (3.5dp violet gradient track + glowing lavender orb thumb)
-            MidnightThinScrubber(
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Exact KIP Clean White Scrubber (36dp touch target, crisp white fill + white orb thumb)
+            KipWhiteScrubber(
                 progress = progress,
                 onSeekFraction = { frac ->
                     isSeeking = true
@@ -488,8 +543,6 @@ fun NowPlayingScreen(
                     onSeekTo((frac * effectiveDuration.toFloat()).toLong())
                 }
             )
-
-            Spacer(modifier = Modifier.height(4.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -507,60 +560,49 @@ fun NowPlayingScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Exact Midnight Echo 5-Button Transport Row
+            // Exact KIP 5-Button Transport Row (Shuffle/Mode | Prev | Olive-Lime Halo Play/Pause | Next | Repeat/Queue)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Left outer circle: Mode toggle with soft violet halo
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .shadow(10.dp, CircleShape, ambientColor = VinylColors.AmberGold, spotColor = VinylColors.AmberGold)
-                        .clip(CircleShape)
-                        .background(Color(0xFF15192B))
-                        .border(0.9.dp, VinylColors.AmberGold.copy(alpha = 0.42f), CircleShape)
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onCycleMode()
-                        },
-                    contentAlignment = Alignment.Center
+                IconButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onCycleMode()
+                    },
+                    modifier = Modifier.size(44.dp)
                 ) {
                     val (modeIcon, modeColor) = when (uiState.queueState.mode) {
                         PlaybackMode.SEQUENTIAL -> Icons.Rounded.ViewAgenda to VinylColors.MutedSlateText
-                        PlaybackMode.REPEAT_ALL -> Icons.Rounded.Repeat to VinylColors.ChampagneGold
-                        PlaybackMode.REPEAT_ONE -> Icons.Rounded.RepeatOne to VinylColors.CyanSpark
-                        PlaybackMode.SHUFFLE -> Icons.Rounded.Shuffle to VinylColors.ChampagneGold
+                        PlaybackMode.REPEAT_ALL -> Icons.Rounded.Repeat to VinylColors.AcidLime
+                        PlaybackMode.REPEAT_ONE -> Icons.Rounded.RepeatOne to VinylColors.AcidLime
+                        PlaybackMode.SHUFFLE -> Icons.Rounded.Shuffle to VinylColors.AcidLime
                     }
-                    Icon(modeIcon, contentDescription = "播放模式", tint = modeColor, modifier = Modifier.size(19.dp))
+                    Icon(modeIcon, contentDescription = "播放模式", tint = modeColor, modifier = Modifier.size(22.dp))
                 }
 
-                // Bare crisp white Previous icon (matching reference screenshot)
                 IconButton(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onSkipPrevious()
                     },
-                    modifier = Modifier.size(46.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
-                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "上一首", tint = VinylColors.MistText, modifier = Modifier.size(28.dp))
+                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "上一首", tint = VinylColors.MistText, modifier = Modifier.size(30.dp))
                 }
 
-                // Hero Play/Pause Orb: Deep dark-indigo core + bright neon violet ring + purple outer glow
+                // Exact KIP Playing Screen Hero Button: Olive-Lime translucent orb + luminous Acid-Lime Play/Pause icon
                 Box(
                     modifier = Modifier
-                        .size(66.dp)
-                        .shadow(22.dp, CircleShape, ambientColor = VinylColors.VioletBright, spotColor = VinylColors.VioletBright)
+                        .size(68.dp)
                         .clip(CircleShape)
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(Color(0xFF28265C), Color(0xFF161936))
-                            )
-                        )
-                        .border(1.6.dp, VinylColors.AmberGold, CircleShape)
+                        .background(VinylColors.AcidLime.copy(alpha = 0.22f))
+                        .border(1.2.dp, VinylColors.AcidLime.copy(alpha = 0.55f), CircleShape)
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onTogglePlayPause()
@@ -570,132 +612,31 @@ fun NowPlayingScreen(
                     Icon(
                         imageVector = if (uiState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (uiState.isPlaying) "暂停" else "播放",
-                        tint = Color.White,
-                        modifier = Modifier.size(34.dp)
+                        tint = VinylColors.AcidLime,
+                        modifier = Modifier.size(36.dp)
                     )
                 }
 
-                // Bare crisp white Next icon (matching reference screenshot)
                 IconButton(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onSkipNext()
                     },
-                    modifier = Modifier.size(46.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
-                    Icon(Icons.Rounded.SkipNext, contentDescription = "下一首", tint = VinylColors.MistText, modifier = Modifier.size(28.dp))
+                    Icon(Icons.Rounded.SkipNext, contentDescription = "下一首", tint = VinylColors.MistText, modifier = Modifier.size(30.dp))
                 }
 
-                // Right outer circle: Queue button with soft cyan-blue halo (matching reference screenshot)
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .shadow(10.dp, CircleShape, ambientColor = VinylColors.CyanSpark, spotColor = VinylColors.CyanSpark)
-                        .clip(CircleShape)
-                        .background(Color(0xFF15192B))
-                        .border(0.9.dp, VinylColors.CyanSpark.copy(alpha = 0.42f), CircleShape)
-                        .clickable(onClick = onOpenQueue),
-                    contentAlignment = Alignment.Center
+                IconButton(
+                    onClick = onOpenQueue,
+                    modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
                         Icons.AutoMirrored.Rounded.QueueMusic,
                         contentDescription = "播放队列",
-                        tint = VinylColors.CyanSpark,
-                        modifier = Modifier.size(19.dp)
+                        tint = VinylColors.MistText,
+                        modifier = Modifier.size(22.dp)
                     )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // Exact Midnight Echo Unified Frosted Split Bottom Card
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = Color(0xFF151927),
-                border = BorderStroke(0.9.dp, Color(0xFF242A3E)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    UnifiedBottomActionSlot(
-                        icon = Icons.Rounded.PlaylistAdd,
-                        label = "歌单",
-                        active = false,
-                        onClick = { onAddToPlaylist(track) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    VerticalSlotDivider()
-                    UnifiedBottomActionSlot(
-                        icon = Icons.Rounded.Lyrics,
-                        label = "歌词",
-                        active = stageTab == PlayerStageTab.LYRICS,
-                        onClick = {
-                            stageTab = if (stageTab == PlayerStageTab.LYRICS) PlayerStageTab.DISC else PlayerStageTab.LYRICS
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    VerticalSlotDivider()
-                    UnifiedBottomActionSlot(
-                        icon = Icons.Rounded.GraphicEq,
-                        label = "音效",
-                        active = uiState.equalizer.enabled || uiState.equalizer.bassBoostEnabled,
-                        onClick = onOpenEqualizer,
-                        modifier = Modifier.weight(1f)
-                    )
-                    VerticalSlotDivider()
-                    if (track.isRemoteStream) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clickable(enabled = !isCachingNow) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onCacheCurrentTrack(track)
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                if (isCachingNow) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(13.dp),
-                                        strokeWidth = 1.7.dp,
-                                        color = VinylColors.CyanSpark
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("缓存中", style = MaterialTheme.typography.labelMedium, color = VinylColors.ChampagneGold, maxLines = 1)
-                                } else {
-                                    Icon(
-                                        imageVector = if (isCached) Icons.Rounded.CloudDone else Icons.Rounded.CloudDownload,
-                                        contentDescription = "离线缓存",
-                                        tint = if (isCached) VinylColors.LosslessEmerald else VinylColors.MutedSlateText,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = if (isCached) "已缓存" else "缓存",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (isCached) VinylColors.LosslessEmerald else VinylColors.MistText,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        UnifiedBottomActionSlot(
-                            icon = Icons.Rounded.Bedtime,
-                            label = "定时",
-                            active = uiState.sleepTimer.isActive,
-                            onClick = onOpenSleepTimer,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
                 }
             }
         }
@@ -712,7 +653,50 @@ fun NowPlayingScreen(
 }
 
 @Composable
-private fun MidnightThinScrubber(
+private fun KipPlayerPill(
+    label: String,
+    icon: ImageVector? = null,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = if (active) VinylColors.AmberContainer else VinylColors.SlateCard,
+        border = BorderStroke(
+            0.8.dp,
+            if (active) VinylColors.AcidLime.copy(alpha = 0.65f) else VinylColors.HairlineBorder
+        ),
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (active) VinylColors.AcidLime else VinylColors.MutedSlateText,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = if (active) VinylColors.AcidLime else VinylColors.MistText,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun KipWhiteScrubber(
     progress: Float,
     onSeekFraction: (Float) -> Unit,
     onSeekFinished: (Float) -> Unit
@@ -723,7 +707,7 @@ private fun MidnightThinScrubber(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(36.dp)
+            .height(34.dp)
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
@@ -752,94 +736,37 @@ private fun MidnightThinScrubber(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(36.dp)
+                .height(34.dp)
         ) {
             val cy = size.height / 2f
-            val trackH = 3.5.dp.toPx()
+            val trackH = 3.dp.toPx()
             val fillW = size.width * clamped
 
-            // Inactive recessed dark rail
+            // Recessed subtle gray rail
             drawRoundRect(
-                color = Color(0xFF23283A),
+                color = Color.White.copy(alpha = 0.16f),
                 topLeft = Offset(0f, cy - trackH / 2f),
                 size = Size(size.width, trackH),
                 cornerRadius = CornerRadius(trackH, trackH)
             )
 
-            // Luminous violet gradient progress fill
+            // Crisp pure white active bar (exact KIP Playing Screen scrubber)
             if (fillW > 1f) {
                 drawRoundRect(
-                    color = VinylColors.AmberGold.copy(alpha = 0.25f),
-                    topLeft = Offset(0f, cy - trackH * 1.1f),
-                    size = Size(fillW, trackH * 2.2f),
-                    cornerRadius = CornerRadius(trackH * 2f, trackH * 2f)
-                )
-                drawRoundRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(Color(0xFF7C3AED), Color(0xFFA855F7))
-                    ),
+                    color = Color.White,
                     topLeft = Offset(0f, cy - trackH / 2f),
                     size = Size(fillW, trackH),
                     cornerRadius = CornerRadius(trackH, trackH)
                 )
             }
 
-            // Small glowing lavender orb thumb
-            val thumbX = fillW.coerceIn(5.dp.toPx(), size.width - 5.dp.toPx())
+            // Crisp solid white circular thumb
+            val thumbR = 6.dp.toPx()
+            val thumbX = fillW.coerceIn(thumbR, size.width - thumbR)
             drawCircle(
-                color = VinylColors.VioletBright.copy(alpha = 0.38f),
-                radius = 9.5.dp.toPx(),
+                color = Color.White,
+                radius = thumbR,
                 center = Offset(thumbX, cy)
-            )
-            drawCircle(
-                color = VinylColors.ChampagneGold,
-                radius = 4.6.dp.toPx(),
-                center = Offset(thumbX, cy)
-            )
-        }
-    }
-}
-
-@Composable
-private fun VerticalSlotDivider() {
-    Box(
-        modifier = Modifier
-            .width(0.8.dp)
-            .height(20.dp)
-            .background(Color(0xFF252B40))
-    )
-}
-
-@Composable
-private fun UnifiedBottomActionSlot(
-    icon: ImageVector,
-    label: String,
-    active: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .fillMaxHeight()
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (active) VinylColors.ChampagneGold else VinylColors.MutedSlateText,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(5.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (active) VinylColors.ChampagneGold else VinylColors.MistText,
-                maxLines = 1
             )
         }
     }
@@ -856,7 +783,7 @@ private fun MinimalLyricsView(
 ) {
     if (isLoading) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = VinylColors.AmberGold, strokeWidth = 2.dp)
+            CircularProgressIndicator(color = VinylColors.AcidLime, strokeWidth = 2.dp)
         }
         return
     }
@@ -876,17 +803,17 @@ private fun MinimalLyricsView(
             Text("暂无歌词", style = MaterialTheme.typography.titleMedium, color = VinylColors.MutedSlateText)
             Spacer(modifier = Modifier.height(14.dp))
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(999.dp),
                 color = VinylColors.SlateCard,
                 border = BorderStroke(0.8.dp, VinylColors.HairlineBorder),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(999.dp))
                     .clickable(onClick = onImportLyrics)
             ) {
                 Text(
                     text = "导入 .lrc",
                     style = MaterialTheme.typography.labelMedium,
-                    color = VinylColors.ChampagneGold,
+                    color = VinylColors.AcidLime,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
@@ -976,7 +903,7 @@ private fun MinimalLyricsView(
                             fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
                             lineHeight = 30.sp
                         ),
-                        color = if (isCurrent) VinylColors.MistText else VinylColors.MistText.copy(alpha = 0.85f)
+                        color = if (isCurrent) VinylColors.AcidLime else VinylColors.MistText.copy(alpha = 0.85f)
                     )
                     if (!line.secondaryText.isNullOrBlank()) {
                         Spacer(modifier = Modifier.height(5.dp))
@@ -1005,7 +932,7 @@ private fun MinimalLyricsView(
                     Text(
                         text = Track.formatDuration(previewLine.timeMs),
                         style = MaterialTheme.typography.labelMedium,
-                        color = VinylColors.ChampagneGold
+                        color = VinylColors.AcidLime
                     )
                     HorizontalDivider(
                         modifier = Modifier
@@ -1014,10 +941,10 @@ private fun MinimalLyricsView(
                         color = VinylColors.HairlineBorder
                     )
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = VinylColors.AmberGold,
+                        shape = RoundedCornerShape(999.dp),
+                        color = VinylColors.AcidLime,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(999.dp))
                             .clickable {
                                 isPreviewMode = false
                                 onSeekTo(previewLine.timeMs)
@@ -1026,7 +953,7 @@ private fun MinimalLyricsView(
                         Text(
                             text = "跳转",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White,
+                            color = VinylColors.OnAcidLime,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                         )
                     }
@@ -1121,11 +1048,14 @@ private fun CompactErrorBar(
             )
             Button(
                 onClick = onRetry,
-                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AmberGold, contentColor = Color.White),
-                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VinylColors.AcidLime,
+                    contentColor = VinylColors.OnAcidLime
+                ),
+                shape = RoundedCornerShape(999.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)
             ) {
-                Text("重试", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Text("重试", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             }
             TextButton(onClick = onSkipNext) {
                 Text("下一首", color = VinylColors.MistText, style = MaterialTheme.typography.labelMedium)

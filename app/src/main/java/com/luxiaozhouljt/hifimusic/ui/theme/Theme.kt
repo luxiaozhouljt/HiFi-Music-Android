@@ -11,67 +11,72 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 /**
- * Midnight Echo design system — velvet midnight indigo canvas, translucent navy glass
- * surfaces with hairline twilight borders, and luminous electric violet -> cyan starlight accents.
+ * KIP Carbon & Acid-Lime design system:
+ * Matte carbon black canvas (#0B0C0D), subtle olive-lime top ambient radiance,
+ * clean neutral charcoal surfaces (#15171A), hairline borders, crisp white typography,
+ * and bold electric Acid-Lime (#D8F86A) primary accents with high-contrast black foregrounds.
  */
 object VinylColors {
-    val ObsidianBg = Color(0xFF0B0D18)
-    val SlateCard = Color(0xFF131728)
-    val GlassCard = Color(0xE8161B30)
-    val ElevatedCard = Color(0xFF1B2138)
-    val SurfaceHighlight = Color(0xFF242B47)
-    val HairlineBorder = Color(0x248EA4FF)
-    val SubtleDivider = Color(0x168EA4FF)
+    val ObsidianBg = Color(0xFF0B0C0D)
+    val SlateCard = Color(0xFF15171A)
+    val GlassCard = Color(0xF5111316)
+    val ElevatedCard = Color(0xFF1D2024)
+    val SurfaceHighlight = Color(0xFF282C32)
+    val HairlineBorder = Color(0x1CFFFFFF)
+    val SubtleDivider = Color(0x12FFFFFF)
 
-    // Midnight Echo signature luminous violet & starlight cyan accents
-    val AmberGold = Color(0xFF8B5CF6)       // Primary Electric Violet
-    val ChampagneGold = Color(0xFFC4B5FD)   // Soft Lavender-Violet Highlight
-    val WarmCopper = Color(0xFF38BDF8)      // Starlight Cyan Spark
-    val AmberContainer = Color(0x2E8B5CF6)  // Soft Translucent Violet Fill
-    val IndigoDeep = Color(0xFF4F46E5)
-    val CyanSpark = Color(0xFF38BDF8)
-    val VioletBright = Color(0xFFA855F7)
+    // Signature KIP Electric Acid-Lime palette
+    val AcidLime = Color(0xFFD8F86A)
+    val OnAcidLime = Color(0xFF0B0C0D)
+    val KipOliveGlow = Color(0xFF3E4C1A)
 
-    val MistText = Color(0xFFF4F6FF)
-    val MutedSlateText = Color(0xFF8E97B8)
-    val DimText = Color(0xFF5A6384)
+    // Semantic aliases preserved across screens/sheets
+    val AmberGold = AcidLime
+    val ChampagneGold = Color(0xFFE7FC9C)
+    val WarmCopper = Color(0xFFB7E84A)
+    val AmberContainer = Color(0x24D8F86A)
+    val IndigoDeep = Color(0xFF4D6319)
+    val CyanSpark = Color(0xFFD8F86A)
+    val VioletBright = AcidLime
 
-    val HiResGold = Color(0xFFA78BFA)
-    val LosslessEmerald = Color(0xFF34D399)
-    val OnlineGreen = Color(0xFF34D399)
+    val MistText = Color(0xFFFFFFFF)
+    val MutedSlateText = Color(0xFF8F959E)
+    val DimText = Color(0xFF5D636D)
+
+    val HiResGold = AcidLime
+    val LosslessEmerald = Color(0xFF4ADE80)
+    val OnlineGreen = Color(0xFF4ADE80)
     val ErrorCrimson = Color(0xFFF4607A)
-    val ErrorContainer = Color(0xFF2C1422)
+    val ErrorContainer = Color(0xFF2C141A)
 
     val GlassBorderBrush = Brush.verticalGradient(
         colors = listOf(
-            Color(0x389CB0FF),
-            Color(0x0D9CB0FF)
+            Color(0x28FFFFFF),
+            Color(0x0AFFFFFF)
         )
     )
 
     val AccentGradient = Brush.horizontalGradient(
         colors = listOf(
-            Color(0xFFA855F7),
-            Color(0xFF6366F1),
-            Color(0xFF38BDF8)
+            Color(0xFFD8F86A),
+            Color(0xFFE9FD9D)
         )
     )
 
     val PlayOrbGradient = Brush.linearGradient(
         colors = listOf(
-            Color(0xFF7C3AED),
-            Color(0xFF4F46E5),
-            Color(0xFF2563EB)
+            Color(0xFFDDF976),
+            Color(0xFFC8EC50)
         )
     )
 }
 
-private val MidnightEchoColorScheme = darkColorScheme(
-    primary = VinylColors.AmberGold,
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFF271F48),
+private val KipDarkColorScheme = darkColorScheme(
+    primary = VinylColors.AcidLime,
+    onPrimary = VinylColors.OnAcidLime,
+    primaryContainer = Color(0xFF2A3314),
     onPrimaryContainer = VinylColors.ChampagneGold,
-    secondary = VinylColors.CyanSpark,
+    secondary = Color(0xFFFFFFFF),
     onSecondary = VinylColors.ObsidianBg,
     secondaryContainer = VinylColors.ElevatedCard,
     onSecondaryContainer = VinylColors.MistText,
@@ -94,7 +99,7 @@ private val MidnightEchoColorScheme = darkColorScheme(
     onErrorContainer = Color(0xFFFFB4C2)
 )
 
-private val MidnightEchoTypography = Typography(
+private val KipTypography = Typography(
     headlineMedium = TextStyle(
         fontWeight = FontWeight.Bold,
         fontSize = 26.sp,
@@ -103,9 +108,9 @@ private val MidnightEchoTypography = Typography(
     ),
     titleLarge = TextStyle(
         fontWeight = FontWeight.SemiBold,
-        fontSize = 18.sp,
-        lineHeight = 24.sp,
-        letterSpacing = (-0.25).sp
+        fontSize = 19.sp,
+        lineHeight = 25.sp,
+        letterSpacing = (-0.3).sp
     ),
     titleMedium = TextStyle(
         fontWeight = FontWeight.Medium,
@@ -124,9 +129,9 @@ private val MidnightEchoTypography = Typography(
     ),
     labelMedium = TextStyle(
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 15.sp,
-        letterSpacing = 0.2.sp
+        fontSize = 11.5.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.15.sp
     ),
     labelSmall = TextStyle(
         fontWeight = FontWeight.SemiBold,
@@ -139,8 +144,8 @@ private val MidnightEchoTypography = Typography(
 @Composable
 fun VinylHiFiTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = MidnightEchoColorScheme,
-        typography = MidnightEchoTypography,
+        colorScheme = KipDarkColorScheme,
+        typography = KipTypography,
         content = content
     )
 }

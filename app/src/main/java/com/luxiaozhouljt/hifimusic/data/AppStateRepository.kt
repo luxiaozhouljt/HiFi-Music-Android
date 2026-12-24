@@ -25,6 +25,7 @@ data class PersistedAppState(
     val playbackSpeed: Float = 1.0f,
     val favoriteKeys: Set<String> = emptySet(),
     val recentTrackKeys: List<String> = emptyList(),
+    val explicitOfflineTrackKeys: Set<String> = emptySet(),
     val playlists: List<UserPlaylist> = emptyList(),
     val remoteServers: List<RemoteServerConfig> = emptyList(),
     val remoteTracksCache: List<Track> = emptyList(),

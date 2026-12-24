@@ -37,9 +37,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -58,12 +59,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -83,6 +86,7 @@ import com.luxiaozhouljt.hifimusic.ui.screens.LibraryScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.LibraryViewTab
 import com.luxiaozhouljt.hifimusic.ui.screens.MineScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.NowPlayingScreen
+import com.luxiaozhouljt.hifimusic.ui.screens.OfflineCacheScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.RemoteServersScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.SettingsScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.TrackCollectionScreen
@@ -105,7 +109,7 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
 
-        val obsidianInt = 0xFF0B0D18.toInt()
+        val obsidianInt = 0xFF0B0C0D.toInt()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(obsidianInt),
             navigationBarStyle = SystemBarStyle.dark(obsidianInt)
@@ -120,7 +124,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class RootTab(val label: String, val icon: ImageVector) {
-    DISCOVER("发现", Icons.Rounded.Explore),
+    DISCOVER("发现", Icons.Rounded.Home),
     MINE("我的", Icons.Rounded.Person)
 }
 
@@ -298,24 +302,25 @@ private fun XingXianApp(
                         )
                     }
 
-                    // Sleek Midnight Echo 2-Tab Bottom Bar (发现 / 我的)
+                    // Exact KIP Bottom Navigation Bar:
+                    // Active tab = bold Acid-Lime (#D8F86A) circular icon pill; inactive = crisp muted text label
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFF0E1120))
+                            .background(Color(0xFF0E1012))
                             .navigationBarsPadding()
                     ) {
                         HorizontalDivider(color = VinylColors.SubtleDivider, thickness = 0.6.dp)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(56.dp),
+                                .height(62.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceEvenly
                         ) {
                             RootTab.entries.forEach { tab ->
                                 val selected = activeTab == tab
-                                Column(
+                                Box(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clickable(
@@ -327,24 +332,34 @@ private fun XingXianApp(
                                             parentSubPage = SubPage.NONE
                                             selectedAlbumKey = null
                                         }
-                                        .padding(vertical = 6.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = tab.icon,
-                                        contentDescription = tab.label,
-                                        tint = if (selected) VinylColors.ChampagneGold else VinylColors.DimText,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = tab.label,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                        ),
-                                        color = if (selected) VinylColors.ChampagneGold else VinylColors.DimText
-                                    )
+                                    if (selected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(CircleShape)
+                                                .background(VinylColors.AcidLime),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = tab.icon,
+                                                contentDescription = tab.label,
+                                                tint = VinylColors.OnAcidLime,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            text = tab.label,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Medium
+                                            ),
+                                            color = VinylColors.MutedSlateText
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -368,7 +383,19 @@ private fun XingXianApp(
                         onCacheTracksOffline = viewModel::preCacheTracksOffline,
                         onShuffleRadio = viewModel::startShuffleRadio,
                         onOpenAlbum = { selectedAlbumKey = it.key },
-                        onOpenNowPlaying = { showNowPlaying = true },
+                        onOpenFavorites = { openSubPage(SubPage.FAVORITES) },
+                        onOpenAllAlbums = {
+                            libraryInitialTab = LibraryViewTab.ALBUMS
+                            openSubPage(SubPage.LIBRARY)
+                        },
+                        onOpenAllSongs = {
+                            libraryInitialTab = LibraryViewTab.SONGS
+                            openSubPage(SubPage.LIBRARY)
+                        },
+                        onOpenAllArtists = {
+                            libraryInitialTab = LibraryViewTab.ARTISTS
+                            openSubPage(SubPage.LIBRARY)
+                        },
                         onGoScanLocal = {
                             if (uiState.hasLocalPermission) {
                                 viewModel.scanLocalLibrary(showFeedback = true)
@@ -390,10 +417,16 @@ private fun XingXianApp(
                             libraryInitialTab = LibraryViewTab.ALBUMS
                             openSubPage(SubPage.LIBRARY)
                         },
+                        onOpenLibraryArtists = {
+                            libraryInitialTab = LibraryViewTab.ARTISTS
+                            openSubPage(SubPage.LIBRARY)
+                        },
                         onOpenFavorites = { openSubPage(SubPage.FAVORITES) },
                         onOpenRecents = { openSubPage(SubPage.RECENTS) },
-                        onOpenOfflineCached = { openSubPage(SubPage.OFFLINE_CACHED) },
-                        onOpenAlbum = { selectedAlbumKey = it.key },
+                        onOpenOfflineCached = {
+                            viewModel.refreshCacheStats()
+                            openSubPage(SubPage.OFFLINE_CACHED)
+                        },
                         onPlayTracks = viewModel::playTracks,
                         onOpenPlaylist = { pl ->
                             activePlaylistId = pl.id
@@ -461,16 +494,17 @@ private fun XingXianApp(
                             onCacheTracksOffline = viewModel::preCacheTracksOffline
                         )
 
-                        SubPage.OFFLINE_CACHED -> TrackCollectionScreen(
-                            title = "离线缓存",
-                            tracks = uiState.allTracks.filter { it.stableKey in uiState.cachedTrackKeys },
+                        SubPage.OFFLINE_CACHED -> OfflineCacheScreen(
                             uiState = uiState,
                             onBack = ::navigateBackSubPage,
                             onPlayTracks = viewModel::playTracks,
                             onEnqueueNext = viewModel::enqueueNext,
                             onToggleFavorite = viewModel::toggleFavorite,
                             onAddToPlaylist = { trackToAddToPlaylist = it },
-                            onCacheTracksOffline = viewModel::preCacheTracksOffline
+                            onCacheTracksOffline = viewModel::preCacheTracksOffline,
+                            onCancelPreCache = viewModel::cancelPreCache,
+                            onRemoveCachedTrack = viewModel::removeOfflineCacheTrack,
+                            onClearAllCaches = viewModel::clearAllCaches
                         )
 
                         SubPage.PLAYLIST_DETAIL -> {
@@ -613,9 +647,9 @@ private fun XingXianApp(
         ) {
             activeToastText?.let { msg ->
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = Color(0xEC1B223D),
-                    border = BorderStroke(0.9.dp, VinylColors.AmberGold.copy(alpha = 0.55f)),
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color(0xF2171A1E),
+                    border = BorderStroke(0.9.dp, VinylColors.AcidLime.copy(alpha = 0.65f)),
                     shadowElevation = 14.dp,
                     modifier = Modifier.clickable(
                         interactionSource = remember { MutableInteractionSource() },
