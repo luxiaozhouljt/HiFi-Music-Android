@@ -71,4 +71,31 @@ class WebDavProtocolTest {
         val header = WebDavProtocol.buildBasicAuthHeader("admin", "pw")
         assertEquals("Basic YWRtaW46cHc=", header)
     }
+
+    @Test
+    fun `encodes spaces and Chinese segments in WebDAV directory URLs and parses PROPFIND cleanly`() {
+        val cjkServer = server.copy(rootPath = "/我的音乐/My Jazz")
+        val encodedUrl = WebDavProtocol.buildDirectoryUrl(cjkServer)
+        assertEquals("http://100.64.0.8:5244/dav/%E6%88%91%E7%9A%84%E9%9F%B3%E4%B9%90/My%20Jazz/", encodedUrl)
+
+        val xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <D:multistatus xmlns:D="DAV:">
+              <D:response>
+                <D:href>/dav/%E6%88%91%E7%9A%84%E9%9F%B3%E4%B9%90/My%20Jazz/</D:href>
+                <D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat>
+              </D:response>
+              <D:response>
+                <D:href>/dav/%E6%88%91%E7%9A%84%E9%9F%B3%E4%B9%90/My%20Jazz/Miles%20Davis%20-%20Blue%20in%20Green.flac</D:href>
+                <D:propstat><D:prop><D:getcontenttype>audio/flac</D:getcontenttype></D:prop></D:propstat>
+              </D:response>
+            </D:multistatus>
+        """.trimIndent()
+
+        val listing = WebDavProtocol.parsePropfindXml(xml, encodedUrl, cjkServer)
+        assertEquals(1, listing.tracks.size)
+        assertEquals("Blue in Green", listing.tracks[0].title)
+        assertEquals("Miles Davis", listing.tracks[0].artist)
+        assertEquals("My Jazz", listing.tracks[0].album)
+    }
 }

@@ -130,9 +130,9 @@ private val MidnightEchoTypography = Typography(
     ),
     labelSmall = TextStyle(
         fontWeight = FontWeight.SemiBold,
-        fontSize = 10.sp,
-        lineHeight = 12.sp,
-        letterSpacing = 0.3.sp
+        fontSize = 10.5.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.2.sp
     )
 )
 

@@ -178,6 +178,7 @@ fun MidnightOrbitalDisc(
     artworkUri: String?,
     progress: Float,
     isPlaying: Boolean,
+    discSize: Dp = 276.dp,
     modifier: Modifier = Modifier
 ) {
     var rotationDegrees by remember { mutableFloatStateOf(0f) }
@@ -203,10 +204,11 @@ fun MidnightOrbitalDisc(
     )
 
     val clampedProgress = progress.coerceIn(0f, 1f)
+    val coverSize = discSize * 0.717f
 
     Box(
         modifier = modifier
-            .size(276.dp)
+            .size(discSize)
             .scale(discScale),
         contentAlignment = Alignment.Center
     ) {
@@ -334,7 +336,7 @@ fun MidnightOrbitalDisc(
         // Circular rotating album artwork centered inside the recessed bezel
         Box(
             modifier = Modifier
-                .size(198.dp)
+                .size(coverSize)
                 .shadow(24.dp, CircleShape)
                 .clip(CircleShape)
                 .border(1.2.dp, Color.White.copy(alpha = 0.12f), CircleShape)

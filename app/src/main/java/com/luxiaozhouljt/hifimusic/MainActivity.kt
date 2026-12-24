@@ -80,6 +80,7 @@ import com.luxiaozhouljt.hifimusic.ui.screens.AboutScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.AlbumDetailScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.HomeScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.LibraryScreen
+import com.luxiaozhouljt.hifimusic.ui.screens.LibraryViewTab
 import com.luxiaozhouljt.hifimusic.ui.screens.MineScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.NowPlayingScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.RemoteServersScreen
@@ -151,6 +152,7 @@ private fun XingXianApp(
     var activeTab by rememberSaveable { mutableStateOf(RootTab.DISCOVER) }
     var subPage by rememberSaveable { mutableStateOf(SubPage.NONE) }
     var parentSubPage by rememberSaveable { mutableStateOf(SubPage.NONE) }
+    var libraryInitialTab by rememberSaveable { mutableStateOf(LibraryViewTab.SONGS) }
     var activePlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -255,6 +257,12 @@ private fun XingXianApp(
         if (toastSeq > 0 && activeToastText != null) {
             delay(1_800L)
             activeToastText = null
+        }
+    }
+
+    LaunchedEffect(uiState.currentTrack == null) {
+        if (uiState.currentTrack == null && showNowPlaying) {
+            showNowPlaying = false
         }
     }
 
@@ -374,7 +382,14 @@ private fun XingXianApp(
                     RootTab.MINE -> MineScreen(
                         uiState = uiState,
                         resolvePlaylistTracks = viewModel::resolvePlaylistTracks,
-                        onOpenLibrary = { openSubPage(SubPage.LIBRARY) },
+                        onOpenLibrary = {
+                            libraryInitialTab = LibraryViewTab.SONGS
+                            openSubPage(SubPage.LIBRARY)
+                        },
+                        onOpenLibraryAlbums = {
+                            libraryInitialTab = LibraryViewTab.ALBUMS
+                            openSubPage(SubPage.LIBRARY)
+                        },
                         onOpenFavorites = { openSubPage(SubPage.FAVORITES) },
                         onOpenRecents = { openSubPage(SubPage.RECENTS) },
                         onOpenOfflineCached = { openSubPage(SubPage.OFFLINE_CACHED) },
@@ -405,6 +420,7 @@ private fun XingXianApp(
                     when (subPage) {
                         SubPage.LIBRARY -> LibraryScreen(
                             uiState = uiState,
+                            initialTab = libraryInitialTab,
                             onBack = ::navigateBackSubPage,
                             onPlayTracks = viewModel::playTracks,
                             onEnqueueNext = viewModel::enqueueNext,
@@ -416,6 +432,7 @@ private fun XingXianApp(
                                 audioPermissionLauncher.launch(LocalMusicScanner.requiredAudioPermission())
                             },
                             onScanLocal = { viewModel.scanLocalLibrary(showFeedback = true) },
+                            onSyncRemote = viewModel::syncAllRemoteServers,
                             onOpenScanFilters = { showScanFilterDialog = true },
                             onGoRemoteServers = { openSubPage(SubPage.REMOTE_SERVERS, returnTo = SubPage.LIBRARY) }
                         )
@@ -573,15 +590,26 @@ private fun XingXianApp(
             )
         }
 
-        // Top-most Floating Glass Pill Toast (auto-dismisses after 1.8s, tap to dismiss immediately)
-        AnimatedVisibility(
-            visible = activeToastText != null,
-            enter = fadeIn() + slideInVertically(initialOffsetY = { -it / 2 }),
-            exit = fadeOut() + slideOutVertically(targetOffsetY = { -it / 2 }),
-            modifier = Modifier
+        // Floating Glass Pill Toast — sits cleanly above mini-player on main pages (never blocking headers),
+        // and beneath the top chevron when Now Playing is expanded. Auto-dismisses after 1.8s.
+        val isNowPlayingVisible = showNowPlaying && uiState.currentTrack != null
+        val toastModifier = if (isNowPlayingVisible) {
+            Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 12.dp, start = 24.dp, end = 24.dp)
+                .padding(top = 56.dp, start = 24.dp, end = 24.dp)
+        } else {
+            val bottomOffset = if (uiState.currentTrack != null) 142.dp else 74.dp
+            Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = bottomOffset, start = 24.dp, end = 24.dp)
+        }
+        AnimatedVisibility(
+            visible = activeToastText != null,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { if (isNowPlayingVisible) -it / 2 else it / 2 }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { if (isNowPlayingVisible) -it / 2 else it / 2 }),
+            modifier = toastModifier
         ) {
             activeToastText?.let { msg ->
                 Surface(

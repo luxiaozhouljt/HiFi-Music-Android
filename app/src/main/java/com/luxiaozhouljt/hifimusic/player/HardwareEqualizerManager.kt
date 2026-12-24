@@ -62,16 +62,26 @@ object HardwareEqualizerManager {
     private var desiredBassBoostStrength: Int = 450
 
     @Synchronized
-    fun configureSavedSettings(enabled: Boolean, presetIndex: Int, bandLevelsMb: List<Int>) {
+    fun configureSavedSettings(
+        enabled: Boolean,
+        presetIndex: Int,
+        bandLevelsMb: List<Int>,
+        bassBoostEnabled: Boolean = false,
+        bassBoostStrength: Int = 450
+    ) {
         desiredEnabled = enabled
         desiredPresetIndex = presetIndex.coerceIn(0, customPresets.lastIndex)
         desiredBandLevelsMb = bandLevelsMb
+        desiredBassBoostEnabled = bassBoostEnabled
+        desiredBassBoostStrength = bassBoostStrength.coerceIn(0, 1000)
         if (equalizer != null) {
             applyDesiredSettingsLocked()
         } else {
             _state.value = _state.value.copy(
                 enabled = desiredEnabled,
-                selectedPresetIndex = desiredPresetIndex
+                selectedPresetIndex = desiredPresetIndex,
+                bassBoostEnabled = desiredBassBoostEnabled,
+                bassBoostStrength = desiredBassBoostStrength
             )
         }
     }
@@ -92,7 +102,7 @@ object HardwareEqualizerManager {
                     if (strengthSupported) {
                         setStrength(desiredBassBoostStrength.coerceIn(0, 1000).toShort())
                     }
-                    enabled = desiredBassBoostEnabled && desiredEnabled
+                    enabled = desiredBassBoostEnabled
                 }
             }.getOrNull()
             applyDesiredSettingsLocked()
@@ -118,7 +128,6 @@ object HardwareEqualizerManager {
         }
         runCatching {
             eq.enabled = enabled
-            runCatching { bassBoost?.enabled = enabled && desiredBassBoostEnabled }
             publishSnapshotLocked(eq)
         }.onFailure {
             _state.value = _state.value.copy(
@@ -239,6 +248,14 @@ object HardwareEqualizerManager {
                 selectPreset(desiredPresetIndex)
             }
             eq.enabled = desiredEnabled
+            runCatching {
+                bassBoost?.let { bb ->
+                    if (bb.strengthSupported) {
+                        bb.setStrength(desiredBassBoostStrength.coerceIn(0, 1000).toShort())
+                    }
+                    bb.enabled = desiredBassBoostEnabled
+                }
+            }
             publishSnapshotLocked(eq)
         }.onFailure {
             _state.value = _state.value.copy(

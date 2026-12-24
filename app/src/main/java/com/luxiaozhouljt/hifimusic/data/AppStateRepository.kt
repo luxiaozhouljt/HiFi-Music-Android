@@ -17,6 +17,7 @@ import java.io.File
 
 @Serializable
 data class PersistedAppState(
+    val queueTrackKeys: List<String> = emptyList(),
     val queueTracks: List<Track> = emptyList(),
     val currentTrackKey: String? = null,
     val lastPositionMs: Long = 0L,
@@ -31,19 +32,36 @@ data class PersistedAppState(
     val eqEnabled: Boolean = false,
     val eqPresetIndex: Int = 0,
     val eqBandLevelsMb: List<Int> = emptyList(),
+    val bassBoostEnabled: Boolean = false,
+    val bassBoostStrength: Int = 450,
+    val stereoBalance: Float = 0f,
     val localMinDurationMs: Long = 15_000L,
     val excludedFolders: Set<String> = emptySet()
 )
 
+@Serializable
+private data class RemoteCatalogCacheFile(
+    val tracks: List<Track> = emptyList()
+)
+
 /**
- * Atomic disk persistence repository backed by [AtomicFile] in app internal storage.
- * All mutations flush to disk BEFORE updating in-memory UI state.
+ * Atomic split disk persistence repository backed by [AtomicFile] in app internal storage:
+ * - Light state (`xingxian_state_v3.json`): playback progress, queue keys, EQ/balance, playlists, servers.
+ * - Heavy remote catalog (`xingxian_remote_catalog_v3.json`): synced remote track metadata (only rewritten on server sync).
+ * Automatically migrates legacy monolithic `vinyl_hifi_state_v2.json` on first load.
  */
 class AppStateRepository(context: Context) {
 
-    private val stateFile = File(context.filesDir, "vinyl_hifi_state_v2.json")
-    private val atomicFile = AtomicFile(stateFile)
-    private val writeMutex = Mutex()
+    private val legacyV2File = File(context.filesDir, "vinyl_hifi_state_v2.json")
+    private val lightStateFile = File(context.filesDir, "xingxian_state_v3.json")
+    private val remoteCatalogFile = File(context.filesDir, "xingxian_remote_catalog_v3.json")
+
+    private val legacyAtomic = AtomicFile(legacyV2File)
+    private val lightAtomic = AtomicFile(lightStateFile)
+    private val catalogAtomic = AtomicFile(remoteCatalogFile)
+
+    private val lightMutex = Mutex()
+    private val catalogMutex = Mutex()
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -52,28 +70,68 @@ class AppStateRepository(context: Context) {
     }
 
     suspend fun load(): PersistedAppState = withContext(Dispatchers.IO) {
-        writeMutex.withLock {
-            if (!stateFile.exists()) return@withLock PersistedAppState()
-            runCatching {
-                val bytes = atomicFile.readFully()
-                json.decodeFromString<PersistedAppState>(bytes.toString(Charsets.UTF_8))
-            }.getOrDefault(PersistedAppState())
+        lightMutex.withLock {
+            catalogMutex.withLock {
+                if (lightStateFile.exists()) {
+                    val light = runCatching {
+                        val bytes = lightAtomic.readFully()
+                        json.decodeFromString<PersistedAppState>(bytes.toString(Charsets.UTF_8))
+                    }.getOrDefault(PersistedAppState())
+
+                    val remoteCatalog = if (remoteCatalogFile.exists()) {
+                        runCatching {
+                            val bytes = catalogAtomic.readFully()
+                            json.decodeFromString<RemoteCatalogCacheFile>(bytes.toString(Charsets.UTF_8)).tracks
+                        }.getOrDefault(emptyList())
+                    } else {
+                        light.remoteTracksCache
+                    }
+                    return@withLock light.copy(remoteTracksCache = remoteCatalog)
+                }
+
+                // Seamless migration from legacy v2 monolithic state file
+                if (legacyV2File.exists()) {
+                    return@withLock runCatching {
+                        val bytes = legacyAtomic.readFully()
+                        json.decodeFromString<PersistedAppState>(bytes.toString(Charsets.UTF_8))
+                    }.getOrDefault(PersistedAppState())
+                }
+
+                PersistedAppState()
+            }
         }
     }
 
-    suspend fun save(state: PersistedAppState) = withContext(Dispatchers.IO) {
-        writeMutex.withLock {
-            val payload = json.encodeToString(state).toByteArray(Charsets.UTF_8)
-            var fos: java.io.FileOutputStream? = null
-            try {
-                fos = atomicFile.startWrite()
-                fos.write(payload)
-                fos.flush()
-                atomicFile.finishWrite(fos)
-            } catch (e: Throwable) {
-                fos?.let { atomicFile.failWrite(it) }
-                throw e
-            }
+    /**
+     * Saves only lightweight app state (strips heavy remoteTracksCache so 5s progress saves write <20 KB).
+     */
+    suspend fun saveLightState(state: PersistedAppState) = withContext(Dispatchers.IO) {
+        val compact = state.copy(remoteTracksCache = emptyList())
+        lightMutex.withLock {
+            writeAtomically(lightAtomic, json.encodeToString(compact).toByteArray(Charsets.UTF_8))
+        }
+    }
+
+    /**
+     * Saves synced remote catalog separately (invoked only when remote servers sync or are deleted).
+     */
+    suspend fun saveRemoteCatalog(remoteTracks: List<Track>) = withContext(Dispatchers.IO) {
+        val payload = json.encodeToString(RemoteCatalogCacheFile(remoteTracks)).toByteArray(Charsets.UTF_8)
+        catalogMutex.withLock {
+            writeAtomically(catalogAtomic, payload)
+        }
+    }
+
+    private fun writeAtomically(target: AtomicFile, payload: ByteArray) {
+        var fos: java.io.FileOutputStream? = null
+        try {
+            fos = target.startWrite()
+            fos.write(payload)
+            fos.flush()
+            target.finishWrite(fos)
+        } catch (e: Throwable) {
+            fos?.let { target.failWrite(it) }
+            throw e
         }
     }
 }

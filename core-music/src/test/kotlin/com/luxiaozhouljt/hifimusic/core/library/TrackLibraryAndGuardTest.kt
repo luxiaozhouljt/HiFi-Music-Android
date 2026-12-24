@@ -202,4 +202,29 @@ class TrackLibraryAndGuardTest {
         assertTrue(caught)
         assertFalse(loadingStates.last())
     }
+
+    @Test
+    fun `migrates legacy salted Navidrome track keys to deterministic stableKey`() {
+        val track = Track(
+            id = "sub_srv1_42",
+            title = "稻香",
+            artist = "周杰伦",
+            album = "魔杰座",
+            uri = "http://host:4533/rest/stream.view?id=42&s=newsalt",
+            sourceType = TrackSourceType.NAVIDROME_SUBSONIC,
+            remoteServerId = "srv1",
+            remoteSongId = "42"
+        )
+        assertEquals("NAVIDROME_SUBSONIC:srv1:42", track.stableKey)
+
+        val migrated = TrackLibraryEngine.migrateLegacyTrackKey(
+            rawKey = "NAVIDROME_SUBSONIC:sub_srv1_42:a1b2c3d4e5f6",
+            tracks = listOf(track)
+        )
+        assertEquals("NAVIDROME_SUBSONIC:srv1:42", migrated)
+
+        // Unrelated local key remains untouched
+        val localKey = "LOCAL_MEDIA_STORE:ms_99:112233445566"
+        assertEquals(localKey, TrackLibraryEngine.migrateLegacyTrackKey(localKey, listOf(track)))
+    }
 }

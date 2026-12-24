@@ -50,14 +50,14 @@ jobs:
         run: |
           KEYSTORE_PATH="$RUNNER_TEMP/xingxian-release.keystore"
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "Using repository secret release keystore."
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            echo "Signing mode: FIXED RELEASE KEYSTORE (from repository secrets)"
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
             echo "SIGNING_STORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
             echo "SIGNING_STORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
             echo "SIGNING_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
             echo "SIGNING_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
           else
-            echo "No release keystore secrets configured; generating CI self-signed release keystore so APK installs directly on Android devices."
+            echo "Signing mode: EPHEMERAL FALLBACK (no release keystore secrets configured; generating temporary self-signed keystore)"
             keytool -genkeypair -v \
               -keystore "$KEYSTORE_PATH" \
               -storepass "xingxian-release-2026" \
@@ -81,7 +81,7 @@ jobs:
           mkdir -p dist
           VERSION_TAG="${GITHUB_REF_NAME#v}"
           if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
-            VERSION_TAG="4.0.1-${GITHUB_SHA::7}"
+            VERSION_TAG="4.0.2-${GITHUB_SHA::7}"
           fi
           SRC_APK="app/build/outputs/apk/release/app-release.apk"
           OUT_APK="dist/XingXian-${VERSION_TAG}-release.apk"

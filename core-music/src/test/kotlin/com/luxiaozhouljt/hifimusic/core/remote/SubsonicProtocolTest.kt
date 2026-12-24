@@ -138,4 +138,47 @@ class SubsonicProtocolTest {
         assertEquals("细雨落在曜石色的街道上", parsed.lines[0].secondaryText)
         assertEquals(12_500L, parsed.lines[1].timeMs)
     }
+
+    @Test
+    fun `stableKey and coverArtUrl remain deterministic across re-syncs while playback URI adapts live to network`() {
+        val searchJson = """
+            {
+              "subsonic-response": {
+                "status": "ok",
+                "searchResult3": {
+                  "song": [
+                    {
+                      "id": "song-77",
+                      "title": "Nocturne",
+                      "artist": "Chopin",
+                      "album": "Night Pieces",
+                      "duration": 260,
+                      "coverArt": "al-77",
+                      "suffix": "flac",
+                      "contentType": "audio/flac",
+                      "bitRate": 1000
+                    }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        val sync1 = SubsonicProtocol.parseSearchSongs(searchJson, server, isOnWifi = true).single()
+        val sync2 = SubsonicProtocol.parseSearchSongs(searchJson, server, isOnWifi = false).single()
+
+        // Different random salts / network modes MUST yield the exact same stableKey & coverArtUrl
+        assertEquals("NAVIDROME_SUBSONIC:srv1:song-77", sync1.stableKey)
+        assertEquals(sync1.stableKey, sync2.stableKey)
+        assertEquals(sync1.artworkUri, sync2.artworkUri)
+
+        // Dynamic playback URI switches live between raw lossless (Wi-Fi) and transcoded MP3 (Cellular)
+        val liveWifi = SubsonicProtocol.resolvePlaybackUri(sync2, listOf(server), isOnWifi = true, saltOverride = "s1")
+        val liveCell = SubsonicProtocol.resolvePlaybackUri(sync1, listOf(server), isOnWifi = false, saltOverride = "s1")
+        assertTrue(liveWifi.contains("format=raw"))
+        assertTrue(liveCell.contains("format=mp3"))
+        assertTrue(liveCell.contains("maxBitRate=192"))
+        assertEquals("raw", SubsonicProtocol.buildStreamVariantKey(server, isOnWifi = true))
+        assertEquals("mp3_192", SubsonicProtocol.buildStreamVariantKey(server, isOnWifi = false))
+    }
 }

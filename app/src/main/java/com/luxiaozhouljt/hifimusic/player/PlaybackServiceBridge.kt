@@ -8,6 +8,7 @@ import androidx.media3.datasource.TransferListener
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 enum class SleepTimerMode {
@@ -60,6 +61,23 @@ object PlaybackServiceBridge {
     @Volatile
     var stereoBalanceValue: Float = 0f
         private set
+
+    private val spectrumObserverCount = AtomicInteger(0)
+
+    val hasSpectrumObservers: Boolean
+        get() = spectrumObserverCount.get() > 0
+
+    fun acquireSpectrumObserver() {
+        spectrumObserverCount.incrementAndGet()
+    }
+
+    fun releaseSpectrumObserver() {
+        val next = spectrumObserverCount.decrementAndGet()
+        if (next <= 0) {
+            spectrumObserverCount.set(0)
+            _audioTelemetry.value = AudioTelemetry.SILENT
+        }
+    }
 
     fun setStereoBalance(balance: Float) {
         val clamped = balance.coerceIn(-1f, 1f)

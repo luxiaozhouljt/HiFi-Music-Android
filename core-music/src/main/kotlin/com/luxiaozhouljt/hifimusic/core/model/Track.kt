@@ -154,9 +154,17 @@ data class Track(
 ) {
     /**
      * Composite stable key safe for Compose LazyColumn / LazyVerticalGrid keys.
+     * For Navidrome/Subsonic tracks with a server+song ID, excludes the salted stream URI
+     * so favorites, playlists, recents, lyrics, and offline cache survive every re-sync and network switch.
      */
     val stableKey: String
-        get() = "${sourceType.name}:${id}:${shortHash(uri)}"
+        get() = when {
+            sourceType == TrackSourceType.NAVIDROME_SUBSONIC &&
+                !remoteServerId.isNullOrBlank() &&
+                !remoteSongId.isNullOrBlank() ->
+                "${sourceType.name}:${remoteServerId}:${remoteSongId}"
+            else -> "${sourceType.name}:${id}:${shortHash(uri)}"
+        }
 
     val qualityInfo: AudioQualityInfo
         get() = AudioQualityResolver.resolve(

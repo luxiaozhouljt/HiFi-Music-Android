@@ -123,17 +123,47 @@ object SubsonicProtocol {
         return buildEndpointUrl(server, "stream.view", params, saltOverride)
     }
 
+    fun deterministicSalt(seed: String, length: Int = 12): String {
+        val hex = md5Hex("xingxian-salt:$seed")
+        return hex.take(length.coerceIn(6, 32))
+    }
+
+    fun buildStreamVariantKey(server: RemoteServerConfig, isOnWifi: Boolean): String {
+        if (isOnWifi && server.wifiRawLossless) return "raw"
+        val policy = if (isOnWifi) CellularBitratePolicy.RAW_LOSSLESS else server.cellularPolicy
+        return if (policy == CellularBitratePolicy.RAW_LOSSLESS) "raw" else "mp3_${policy.bitrateKbps}"
+    }
+
+    fun resolvePlaybackUri(
+        track: Track,
+        servers: List<RemoteServerConfig>,
+        isOnWifi: Boolean,
+        saltOverride: String? = null
+    ): String {
+        if (track.sourceType == TrackSourceType.NAVIDROME_SUBSONIC &&
+            !track.remoteServerId.isNullOrBlank() &&
+            !track.remoteSongId.isNullOrBlank()
+        ) {
+            val server = servers.firstOrNull { it.id == track.remoteServerId }
+            if (server != null) {
+                return buildStreamUrl(server, track.remoteSongId, isOnWifi, saltOverride)
+            }
+        }
+        return track.uri
+    }
+
     fun buildCoverArtUrl(
         server: RemoteServerConfig,
         coverArtId: String,
         sizePx: Int = 600,
         saltOverride: String? = null
     ): String {
+        val stableSalt = saltOverride ?: deterministicSalt("cover:${server.id}:$coverArtId:$sizePx")
         return buildEndpointUrl(
             server = server,
             endpoint = "getCoverArt.view",
             extraParams = mapOf("id" to coverArtId, "size" to sizePx.toString()),
-            saltOverride = saltOverride
+            saltOverride = stableSalt
         )
     }
 

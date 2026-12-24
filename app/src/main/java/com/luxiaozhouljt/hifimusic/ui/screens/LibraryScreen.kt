@@ -66,7 +66,7 @@ private enum class SourceFilter(val label: String) {
     REMOTE("远程")
 }
 
-private enum class LibraryViewTab(val label: String) {
+enum class LibraryViewTab(val label: String) {
     SONGS("歌曲"),
     ALBUMS("专辑"),
     ARTISTS("歌手"),
@@ -76,6 +76,7 @@ private enum class LibraryViewTab(val label: String) {
 @Composable
 fun LibraryScreen(
     uiState: MusicUiState,
+    initialTab: LibraryViewTab = LibraryViewTab.SONGS,
     onBack: () -> Unit,
     onPlayTracks: (List<Track>, Int) -> Unit,
     onEnqueueNext: (Track) -> Unit,
@@ -85,11 +86,12 @@ fun LibraryScreen(
     onOpenAlbum: (AlbumGroup) -> Unit,
     onRequestLocalPermission: () -> Unit,
     onScanLocal: () -> Unit,
+    onSyncRemote: () -> Unit,
     onOpenScanFilters: () -> Unit,
     onGoRemoteServers: () -> Unit
 ) {
     var sourceFilter by rememberSaveable { mutableStateOf(SourceFilter.ALL) }
-    var viewTab by rememberSaveable { mutableStateOf(LibraryViewTab.SONGS) }
+    var viewTab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
     var drillTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var drillKind by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -169,8 +171,28 @@ fun LibraryScreen(
             IconButton(onClick = onOpenScanFilters) {
                 Icon(Icons.Rounded.FilterList, contentDescription = "过滤", tint = VinylColors.MutedSlateText)
             }
-            IconButton(onClick = { if (uiState.hasLocalPermission) onScanLocal() else onRequestLocalPermission() }) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "扫描", tint = VinylColors.AmberGold)
+            IconButton(
+                onClick = {
+                    when (sourceFilter) {
+                        SourceFilter.LOCAL -> {
+                            if (uiState.hasLocalPermission) onScanLocal() else onRequestLocalPermission()
+                        }
+                        SourceFilter.REMOTE -> {
+                            if (uiState.remoteServers.any { it.enabled }) onSyncRemote() else onGoRemoteServers()
+                        }
+                        SourceFilter.ALL -> {
+                            val hasRemote = uiState.remoteServers.any { it.enabled }
+                            if (hasRemote) onSyncRemote()
+                            if (uiState.hasLocalPermission) {
+                                onScanLocal()
+                            } else if (!hasRemote) {
+                                onRequestLocalPermission()
+                            }
+                        }
+                    }
+                }
+            ) {
+                Icon(Icons.Rounded.Refresh, contentDescription = "刷新曲库", tint = VinylColors.AmberGold)
             }
         }
 

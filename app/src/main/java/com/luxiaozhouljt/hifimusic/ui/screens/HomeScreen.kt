@@ -43,14 +43,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,10 +88,13 @@ fun HomeScreen(
 ) {
     var searchActive by rememberSaveable { mutableStateOf(false) }
     val showingSearch = searchActive || uiState.searchQuery.isNotBlank()
+    val searchFocusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
 
     BackHandler(enabled = showingSearch) {
         searchActive = false
         onQueryChange("")
+        focusManager.clearFocus()
     }
 
     Column(
@@ -123,6 +130,7 @@ fun HomeScreen(
                             .clickable {
                                 searchActive = false
                                 onQueryChange("")
+                                focusManager.clearFocus()
                             }
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
@@ -139,7 +147,10 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(46.dp)
-                    .clickable { searchActive = true }
+                    .clickable {
+                        searchActive = true
+                        runCatching { searchFocusRequester.requestFocus() }
+                    }
             ) {
                 Row(
                     modifier = Modifier
@@ -176,7 +187,9 @@ fun HomeScreen(
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = VinylColors.MistText),
                             cursorBrush = SolidColor(VinylColors.AmberGold),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(searchFocusRequester)
                         )
                     }
                     if (uiState.searchQuery.isNotEmpty()) {

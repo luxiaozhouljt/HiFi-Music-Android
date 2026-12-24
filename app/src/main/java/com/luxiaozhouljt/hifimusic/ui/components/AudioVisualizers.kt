@@ -4,7 +4,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -15,7 +17,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.luxiaozhouljt.hifimusic.player.AudioTelemetry
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.luxiaozhouljt.hifimusic.player.PlaybackServiceBridge
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
 import kotlin.math.abs
 import kotlin.math.pow
@@ -23,17 +26,25 @@ import kotlin.math.sin
 
 /**
  * Midnight Echo 56-bar tapered glowing waveform visualizer driven live by [AudioSpectrumProcessor] PCM telemetry.
- * Tapers delicately into fine dots toward both ends, glowing in muted violet -> electric purple -> twilight cyan.
+ * Collects telemetry locally (avoiding root-level recompositions) and automatically pauses FFT when off-screen.
  */
 @Composable
 fun MidnightWaveformBar(
     progress: Float,
-    telemetry: AudioTelemetry,
     isPlaying: Boolean,
     seedKey: Int,
     modifier: Modifier = Modifier,
     height: Dp = 32.dp
 ) {
+    DisposableEffect(Unit) {
+        PlaybackServiceBridge.acquireSpectrumObserver()
+        onDispose {
+            PlaybackServiceBridge.releaseSpectrumObserver()
+        }
+    }
+
+    val telemetry by PlaybackServiceBridge.audioTelemetry.collectAsStateWithLifecycle()
+
     val barCount = 56
     val smooth = remember { mutableStateListOf<Float>().apply { repeat(barCount) { add(0.12f) } } }
 

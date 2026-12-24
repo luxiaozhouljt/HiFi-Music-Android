@@ -188,6 +188,20 @@ object TrackLibraryEngine {
             .sortedByDescending { it.tracks.size }
     }
 
+    /**
+     * Migrates pre-v4.0.2 salted Navidrome track keys (`NAVIDROME_SUBSONIC:sub_<srv>_<song>:<hash>`)
+     * to the new deterministic `NAVIDROME_SUBSONIC:<srv>:<song>` key while preserving all other keys.
+     */
+    fun migrateLegacyTrackKey(rawKey: String, tracks: List<Track>): String {
+        if (tracks.any { it.stableKey == rawKey }) return rawKey
+        if (!rawKey.startsWith("${TrackSourceType.NAVIDROME_SUBSONIC.name}:sub_")) return rawKey
+        val matched = tracks.firstOrNull { track ->
+            track.sourceType == TrackSourceType.NAVIDROME_SUBSONIC &&
+                rawKey.startsWith("${TrackSourceType.NAVIDROME_SUBSONIC.name}:${track.id}:")
+        }
+        return matched?.stableKey ?: rawKey
+    }
+
     private data class ScoredTrack(val track: Track, val score: Int)
 }
 

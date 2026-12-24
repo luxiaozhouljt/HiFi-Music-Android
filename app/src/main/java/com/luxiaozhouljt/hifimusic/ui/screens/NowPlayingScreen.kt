@@ -178,7 +178,7 @@ fun NowPlayingScreen(
         label = "favPop"
     )
     val isCached = track.stableKey in uiState.cachedTrackKeys
-    val isCachingNow = uiState.preCacheProgress.active
+    val isCachingNow = uiState.preCacheProgress.active && track.stableKey in uiState.preCacheProgress.trackKeys
 
     // Consume ALL background touches so clicks can NEVER pass through to underlying screens!
     Box(
@@ -325,37 +325,44 @@ fun NowPlayingScreen(
                 AnimatedContent(targetState = stageTab, label = "npStage") { tab ->
                     when (tab) {
                         PlayerStageTab.DISC -> {
-                            Column(
+                            BoxWithConstraints(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .then(swipeSkipModifier),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                                contentAlignment = Alignment.Center
                             ) {
-                                MidnightOrbitalDisc(
-                                    artworkUri = track.artworkUri,
-                                    progress = progress,
-                                    isPlaying = uiState.isPlaying,
-                                    modifier = Modifier.clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        stageTab = PlayerStageTab.LYRICS
-                                    }
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = buildAnnotatedString {
-                                        withStyle(SpanStyle(color = Color(0xFF818CF8), fontWeight = FontWeight.Medium)) {
-                                            append(Track.formatDuration(displayPosMs))
+                                val adaptiveDiscSize = minOf(maxWidth, maxHeight - 30.dp)
+                                    .coerceIn(188.dp, 276.dp)
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    MidnightOrbitalDisc(
+                                        artworkUri = track.artworkUri,
+                                        progress = progress,
+                                        isPlaying = uiState.isPlaying,
+                                        discSize = adaptiveDiscSize,
+                                        modifier = Modifier.clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            stageTab = PlayerStageTab.LYRICS
                                         }
-                                        withStyle(SpanStyle(color = VinylColors.DimText)) {
-                                            append(" / ${Track.formatDuration(effectiveDuration)}")
-                                        }
-                                    },
-                                    style = MaterialTheme.typography.labelMedium
-                                )
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = buildAnnotatedString {
+                                            withStyle(SpanStyle(color = Color(0xFF818CF8), fontWeight = FontWeight.Medium)) {
+                                                append(Track.formatDuration(displayPosMs))
+                                            }
+                                            withStyle(SpanStyle(color = VinylColors.DimText)) {
+                                                append(" / ${Track.formatDuration(effectiveDuration)}")
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
                             }
                         }
 
@@ -462,7 +469,6 @@ fun NowPlayingScreen(
             // Signature Midnight Echo 56-bar Tapered Waveform
             MidnightWaveformBar(
                 progress = progress,
-                telemetry = uiState.audioTelemetry,
                 isPlaying = uiState.isPlaying,
                 seedKey = track.stableKey.hashCode(),
                 height = 30.dp
@@ -717,7 +723,7 @@ private fun MidnightThinScrubber(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(24.dp)
+            .height(36.dp)
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
@@ -746,7 +752,7 @@ private fun MidnightThinScrubber(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(24.dp)
+                .height(36.dp)
         ) {
             val cy = size.height / 2f
             val trackH = 3.5.dp.toPx()

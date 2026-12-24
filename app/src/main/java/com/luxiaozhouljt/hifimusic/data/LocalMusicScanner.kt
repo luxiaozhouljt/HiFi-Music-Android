@@ -70,8 +70,6 @@ object LocalMusicScanner {
         val selectionArgs = arrayOf(minDurationMs.coerceAtLeast(1000L).toString())
         val sortOrder = "${MediaStore.Audio.Media.DATE_ADDED} DESC"
 
-        val albumArtBaseUri = Uri.parse("content://media/external/audio/albumart")
-
         runCatching {
             context.contentResolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -132,11 +130,8 @@ object LocalMusicScanner {
                         mediaId
                     ).toString()
 
-                    val artworkUri = if (albumId > 0L) {
-                        ContentUris.withAppendedId(albumArtBaseUri, albumId).toString()
-                    } else {
-                        null
-                    }
+                    // Routed via LocalAudioArtFetcher (API 29+ loadThumbnail -> MediaMetadataRetriever -> albumart fallback)
+                    val artworkUri = "local-audio-art://$mediaId/$albumId"
 
                     discovered += Track(
                         id = "ms_$mediaId",

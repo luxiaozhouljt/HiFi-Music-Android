@@ -43,11 +43,50 @@ object WebDavProtocol {
 
     fun buildDirectoryUrl(server: RemoteServerConfig, relativeOrPath: String = server.rootPath): String {
         val base = SubsonicProtocol.normalizeBaseUrl(server.baseUrl).trimEnd('/')
-        val cleanPath = relativeOrPath.trim().let {
-            if (it.isEmpty() || it == "/") "/" else "/${it.trim('/')}/"
-        }
-        return "$base$cleanPath"
+        val trimmed = relativeOrPath.trim()
+        if (trimmed.isEmpty() || trimmed == "/") return "$base/"
+        val encodedPath = trimmed.split('/')
+            .filter { it.isNotEmpty() }
+            .joinToString("/") { encodePathSegment(it) }
+        return "$base/$encodedPath/"
     }
+
+    private fun encodePathSegment(segment: String): String {
+        val sb = StringBuilder(segment.length)
+        var i = 0
+        while (i < segment.length) {
+            val ch = segment[i]
+            // Preserve existing percent-encoding (%XX)
+            if (ch == '%' && i + 2 < segment.length &&
+                segment[i + 1].isHexDigit() && segment[i + 2].isHexDigit()
+            ) {
+                sb.append(segment, i, i + 3)
+                i += 3
+                continue
+            }
+            if (isUnreservedOrSubDelim(ch)) {
+                sb.append(ch)
+            } else {
+                val bytes = ch.toString().toByteArray(Charsets.UTF_8)
+                for (b in bytes) {
+                    sb.append('%')
+                    sb.append(String.format(Locale.US, "%02X", b.toInt() and 0xFF))
+                }
+            }
+            i++
+        }
+        return sb.toString()
+    }
+
+    private fun Char.isHexDigit(): Boolean =
+        this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'
+
+    private fun isUnreservedOrSubDelim(c: Char): Boolean =
+        c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' ||
+            c == '-' || c == '.' || c == '_' || c == '~' ||
+            c == '!' || c == '$' || c == '&' || c == '\'' ||
+            c == '(' || c == ')' || c == '*' || c == '+' ||
+            c == ',' || c == ';' || c == '=' || c == ':' || c == '@'
 
     fun parsePropfindXml(
         xmlContent: String,

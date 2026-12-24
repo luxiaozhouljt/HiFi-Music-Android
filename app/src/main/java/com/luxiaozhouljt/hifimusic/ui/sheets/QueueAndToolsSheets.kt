@@ -62,9 +62,9 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,8 +102,19 @@ fun QueueBottomSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val queue = uiState.queueState
-    var draggedIndex by remember { mutableIntStateOf(-1) }
+    var draggedKey by remember { mutableStateOf<String?>(null) }
     var dragAccumulatedY by remember { mutableFloatStateOf(0f) }
+
+    // Safe occurrence-disambiguated unique keys so duplicates can never crash LazyColumn
+    val queueKeyedItems = remember(queue.tracks) {
+        val counts = HashMap<String, Int>(queue.tracks.size)
+        queue.tracks.map { track ->
+            val occ = counts.getOrDefault(track.stableKey, 0)
+            counts[track.stableKey] = occ + 1
+            "q_${track.stableKey}_$occ" to track
+        }
+    }
+    val currentQueueSize by rememberUpdatedState(queue.tracks.size)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -147,11 +158,12 @@ fun QueueBottomSheet(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 itemsIndexed(
-                    items = queue.tracks,
-                    key = { _, track -> "q_${track.stableKey}" }
-                ) { index, track ->
+                    items = queueKeyedItems,
+                    key = { _, pair -> pair.first }
+                ) { index, (itemKey, track) ->
                     val isCurrent = index == queue.currentIndex
-                    val isDraggingThis = index == draggedIndex
+                    val isDraggingThis = itemKey == draggedKey
+                    val latestIndex by rememberUpdatedState(index)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -163,39 +175,37 @@ fun QueueBottomSheet(
                                     else -> Color.Transparent
                                 }
                             )
-                            .clickable { onPlayIndex(index) }
+                            .clickable { onPlayIndex(latestIndex) }
                             .padding(horizontal = 6.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(32.dp)
-                                .pointerInput(index, queue.tracks.size) {
+                                .pointerInput(itemKey) {
                                     detectDragGesturesAfterLongPress(
                                         onDragStart = {
-                                            draggedIndex = index
+                                            draggedKey = itemKey
                                             dragAccumulatedY = 0f
                                         },
                                         onDragEnd = {
-                                            draggedIndex = -1
+                                            draggedKey = null
                                             dragAccumulatedY = 0f
                                         },
                                         onDragCancel = {
-                                            draggedIndex = -1
+                                            draggedKey = null
                                             dragAccumulatedY = 0f
                                         },
                                         onDrag = { change, dragAmount ->
                                             change.consume()
                                             dragAccumulatedY += dragAmount.y
-                                            if (dragAccumulatedY > 110f && draggedIndex in 0 until queue.tracks.lastIndex) {
-                                                val target = draggedIndex + 1
-                                                onMoveTrack(draggedIndex, target)
-                                                draggedIndex = target
+                                            val curIdx = latestIndex
+                                            val lastIdx = currentQueueSize - 1
+                                            if (dragAccumulatedY > 110f && curIdx in 0 until lastIdx) {
+                                                onMoveTrack(curIdx, curIdx + 1)
                                                 dragAccumulatedY = 0f
-                                            } else if (dragAccumulatedY < -110f && draggedIndex > 0) {
-                                                val target = draggedIndex - 1
-                                                onMoveTrack(draggedIndex, target)
-                                                draggedIndex = target
+                                            } else if (dragAccumulatedY < -110f && curIdx > 0) {
+                                                onMoveTrack(curIdx, curIdx - 1)
                                                 dragAccumulatedY = 0f
                                             }
                                         }

@@ -1,6 +1,6 @@
-﻿# 星弦 (XingXian) — Windows 音乐电脑一键部署脚本 (Navidrome + frpc)
-# 用法 1（远程一键）：irm 'https://.../pc-windows-oneclick.ps1' | iex; Install-XingXianPC -VpsHost 'IP' -Token '密钥'
-# 用法 2（本地运行）：powershell -ExecutionPolicy Bypass -File .\pc-windows-oneclick.ps1
+﻿# XingXian Windows Music Server One-Click Installer (Navidrome + frpc)
+# Usage 1 (remote): irm 'https://.../pc-windows-oneclick.ps1' | iex; Install-XingXianPC -VpsHost 'IP' -Token 'TOKEN'
+# Usage 2 (local) : powershell -ExecutionPolicy Bypass -File .\pc-windows-oneclick.ps1
 
 function Write-Utf8NoBom {
     param([string]$Path, [string]$Content)
@@ -34,21 +34,21 @@ function Install-XingXianPC {
     }
 
     if (-not $MusicFolder) {
-        $MusicFolder = Read-Host "请输入本地音乐文件夹路径 (例如 D:\Music)"
+        $MusicFolder = Read-Host "Enter your local music folder path (e.g. D:\Music)"
     }
     $MusicFolder = $MusicFolder.Trim().Trim('"')
     if (-not (Test-Path $MusicFolder)) {
-        throw "找不到音乐目录: $MusicFolder，请确认路径存在后重试。"
+        throw "Music folder not found: $MusicFolder. Please check the path and retry."
     }
 
     if (-not $VpsHost) {
-        $VpsHost = (Read-Host "请输入云服务器公网 IP 或域名").Trim()
+        $VpsHost = (Read-Host "Enter VPS public IP or domain").Trim()
     }
     if (-not $Token) {
-        $Token = (Read-Host "请输入云服务器部署脚本输出的通信 Token").Trim()
+        $Token = (Read-Host "Enter FRP communication Token from VPS script").Trim()
     }
     if (-not $VpsHost -or -not $Token) {
-        throw "云服务器地址 (VpsHost) 与通信密钥 (Token) 不能为空。"
+        throw "VpsHost and Token must not be empty."
     }
 
     if ($MirrorPrefix -and -not $MirrorPrefix.EndsWith("/")) {

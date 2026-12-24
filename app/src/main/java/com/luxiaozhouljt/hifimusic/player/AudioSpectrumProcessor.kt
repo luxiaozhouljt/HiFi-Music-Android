@@ -58,8 +58,10 @@ class AudioSpectrumProcessor(
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
 
-        // Inspect a read-only slice preserving native LITTLE_ENDIAN PCM byte order
-        analyzeBuffer(inputBuffer.duplicate().order(inputBuffer.order()))
+        // Only run 64-point FFT analysis when the Now Playing waveform visualizer is visibly active
+        if (PlaybackServiceBridge.hasSpectrumObservers) {
+            analyzeBuffer(inputBuffer.duplicate().order(inputBuffer.order()))
+        }
 
         val balance = PlaybackServiceBridge.stereoBalanceValue
         val outputBuffer = replaceOutputBuffer(remaining)

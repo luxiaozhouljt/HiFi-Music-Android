@@ -122,6 +122,7 @@ fun AboutScreen(
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = VinylColors.SlateCard,
+                        border = BorderStroke(0.8.dp, VinylColors.HairlineBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column {

@@ -77,6 +77,7 @@ fun MineScreen(
     uiState: MusicUiState,
     resolvePlaylistTracks: (UserPlaylist) -> List<Track>,
     onOpenLibrary: () -> Unit,
+    onOpenLibraryAlbums: () -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenRecents: () -> Unit,
     onOpenOfflineCached: () -> Unit,
@@ -470,7 +471,7 @@ fun MineScreen(
                             color = VinylColors.AmberGold,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onOpenLibrary)
+                                .clickable(onClick = onOpenLibraryAlbums)
                                 .padding(horizontal = 6.dp, vertical = 4.dp)
                         )
                     }
@@ -573,6 +574,7 @@ fun MineScreen(
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = VinylColors.SlateCard,
+                        border = BorderStroke(0.8.dp, VinylColors.HairlineBorder),
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(16.dp))
@@ -599,6 +601,7 @@ fun MineScreen(
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = VinylColors.SlateCard,
+                        border = BorderStroke(0.8.dp, VinylColors.HairlineBorder),
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(16.dp))
@@ -632,6 +635,7 @@ fun MineScreen(
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = VinylColors.SlateCard,
+                    border = BorderStroke(0.8.dp, VinylColors.HairlineBorder),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
