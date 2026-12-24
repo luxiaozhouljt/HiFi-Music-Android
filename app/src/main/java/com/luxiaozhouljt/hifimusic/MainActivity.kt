@@ -51,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -142,6 +143,7 @@ private fun XingXianApp(
     val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var activeToastText by remember { mutableStateOf<String?>(null) }
+    var toastSeq by remember { mutableIntStateOf(0) }
 
     var notificationsEnabled by remember { mutableStateOf(hasNotificationPermission(context)) }
     var askedNotificationOnce by rememberSaveable { mutableStateOf(false) }
@@ -244,11 +246,15 @@ private fun XingXianApp(
         val msg = uiState.bannerMessage
         if (!msg.isNullOrBlank()) {
             activeToastText = msg
+            toastSeq++
             viewModel.consumeBannerMessage()
-            delay(2_000L)
-            if (activeToastText == msg) {
-                activeToastText = null
-            }
+        }
+    }
+
+    LaunchedEffect(toastSeq) {
+        if (toastSeq > 0 && activeToastText != null) {
+            delay(1_800L)
+            activeToastText = null
         }
     }
 
@@ -567,7 +573,7 @@ private fun XingXianApp(
             )
         }
 
-        // Top-most Floating Glass Pill Toast (always visible over NowPlayingScreen & all sub-pages)
+        // Top-most Floating Glass Pill Toast (auto-dismisses after 1.8s, tap to dismiss immediately)
         AnimatedVisibility(
             visible = activeToastText != null,
             enter = fadeIn() + slideInVertically(initialOffsetY = { -it / 2 }),
@@ -575,14 +581,18 @@ private fun XingXianApp(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 56.dp, start = 24.dp, end = 24.dp)
+                .padding(top = 12.dp, start = 24.dp, end = 24.dp)
         ) {
             activeToastText?.let { msg ->
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = Color(0xEC1B223D),
                     border = BorderStroke(0.9.dp, VinylColors.AmberGold.copy(alpha = 0.55f)),
-                    shadowElevation = 14.dp
+                    shadowElevation = 14.dp,
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { activeToastText = null }
                 ) {
                     Text(
                         text = msg,
