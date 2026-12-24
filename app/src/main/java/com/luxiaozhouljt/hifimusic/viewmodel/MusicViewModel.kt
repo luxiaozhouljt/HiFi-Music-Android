@@ -589,32 +589,33 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     isOnWifi = onWifi,
                     cancelFlag = cancelFlag,
                     onProgress = { upd ->
-                        if (cancelFlag.get()) return@preCacheTracks
-                        _uiState.update { cur ->
-                            cur.copy(
-                                preCacheProgress = cur.preCacheProgress.copy(
-                                    active = true,
-                                    completed = upd.completedTracks,
-                                    total = upd.totalTracks,
-                                    currentTrackTitle = upd.currentTrack.title,
-                                    currentTrackArtist = upd.currentTrack.artist,
-                                    currentTrackPercent = upd.currentTrackPercent,
-                                    overallPercent = upd.overallPercent,
-                                    bytesCached = upd.bytesCached,
-                                    totalBytes = upd.totalBytes
+                        if (!cancelFlag.get()) {
+                            _uiState.update { cur ->
+                                cur.copy(
+                                    preCacheProgress = cur.preCacheProgress.copy(
+                                        active = true,
+                                        completed = upd.completedTracks,
+                                        total = upd.totalTracks,
+                                        currentTrackTitle = upd.currentTrack.title,
+                                        currentTrackArtist = upd.currentTrack.artist,
+                                        currentTrackPercent = upd.currentTrackPercent,
+                                        overallPercent = upd.overallPercent,
+                                        bytesCached = upd.bytesCached,
+                                        totalBytes = upd.totalBytes
+                                    )
                                 )
+                            }
+                            OfflineCacheNotificationHelper.showProgress(
+                                context = app,
+                                currentTrackTitle = upd.currentTrack.title,
+                                completedTracks = upd.completedTracks,
+                                totalTracks = upd.totalTracks,
+                                currentTrackPercent = upd.currentTrackPercent,
+                                overallPercent = upd.overallPercent,
+                                bytesCached = upd.bytesCached,
+                                totalBytes = upd.totalBytes
                             )
                         }
-                        OfflineCacheNotificationHelper.showProgress(
-                            context = app,
-                            currentTrackTitle = upd.currentTrack.title,
-                            completedTracks = upd.completedTracks,
-                            totalTracks = upd.totalTracks,
-                            currentTrackPercent = upd.currentTrackPercent,
-                            overallPercent = upd.overallPercent,
-                            bytesCached = upd.bytesCached,
-                            totalBytes = upd.totalBytes
-                        )
                     },
                     onTrackSucceeded = { finishedTrack ->
                         withContext(Dispatchers.Main.immediate) {

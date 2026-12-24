@@ -1,6 +1,7 @@
 package com.luxiaozhouljt.hifimusic.player
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -66,6 +67,7 @@ object OfflineCacheNotificationHelper {
         )
     }
 
+    @SuppressLint("MissingPermission")
     fun showProgress(
         context: Context,
         currentTrackTitle: String,
@@ -109,6 +111,7 @@ object OfflineCacheNotificationHelper {
         }
     }
 
+    @SuppressLint("MissingPermission")
     fun showCompleted(
         context: Context,
         label: String,
