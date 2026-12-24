@@ -54,6 +54,19 @@ object PlaybackServiceBridge {
     private val _audioTelemetry = MutableStateFlow(AudioTelemetry.SILENT)
     val audioTelemetry: StateFlow<AudioTelemetry> = _audioTelemetry.asStateFlow()
 
+    private val _stereoBalance = MutableStateFlow(0f)
+    val stereoBalance: StateFlow<Float> = _stereoBalance.asStateFlow()
+
+    @Volatile
+    var stereoBalanceValue: Float = 0f
+        private set
+
+    fun setStereoBalance(balance: Float) {
+        val clamped = balance.coerceIn(-1f, 1f)
+        stereoBalanceValue = clamped
+        _stereoBalance.value = clamped
+    }
+
     @Volatile
     var onSleepTimerCommand: ((SleepTimerMode, Int) -> Unit)? = null
 

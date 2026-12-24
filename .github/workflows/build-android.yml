@@ -81,7 +81,7 @@ jobs:
           mkdir -p dist
           VERSION_TAG="${GITHUB_REF_NAME#v}"
           if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
-            VERSION_TAG="4.0.0-${GITHUB_SHA::7}"
+            VERSION_TAG="4.0.1-${GITHUB_SHA::7}"
           fi
           SRC_APK="app/build/outputs/apk/release/app-release.apk"
           OUT_APK="dist/XingXian-${VERSION_TAG}-release.apk"

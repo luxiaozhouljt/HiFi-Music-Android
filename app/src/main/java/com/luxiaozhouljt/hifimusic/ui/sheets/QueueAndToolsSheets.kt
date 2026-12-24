@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -264,7 +265,8 @@ fun EqualizerBottomSheet(
     onSelectEqPreset: (Int) -> Unit,
     onSetEqBandLevel: (Int, Int) -> Unit,
     onSetBassBoostEnabled: (Boolean) -> Unit,
-    onSetBassBoostStrength: (Int) -> Unit
+    onSetBassBoostStrength: (Int) -> Unit,
+    onSetStereoBalance: (Float) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val eq = uiState.equalizer
@@ -449,7 +451,139 @@ fun EqualizerBottomSheet(
                     }
                 }
             }
+
+            // Real Stereo Balance Card (exact bottom card from Midnight Echo EQ Studio)
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = VinylColors.SlateCard,
+                border = BorderStroke(0.8.dp, VinylColors.HairlineBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                StereoBalanceControl(
+                    balance = uiState.stereoBalance,
+                    onBalanceChange = onSetStereoBalance
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun StereoBalanceControl(
+    balance: Float,
+    onBalanceChange: (Float) -> Unit
+) {
+    val pct = (balance * 100f).roundToInt().coerceIn(-100, 100)
+    val readout = when {
+        pct == 0 -> "0"
+        pct < 0 -> "L ${-pct}"
+        else -> "R $pct"
+    }
+
+    fun mapXToBalance(xPx: Float, widthPx: Float): Float {
+        val raw = ((xPx / widthPx.coerceAtLeast(1f)) * 2f - 1f).coerceIn(-1f, 1f)
+        return if (kotlin.math.abs(raw) < 0.06f) 0f else raw
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = "声道平衡",
+            style = MaterialTheme.typography.titleMedium,
+            color = VinylColors.MistText
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "L",
+                style = MaterialTheme.typography.labelMedium,
+                color = VinylColors.MutedSlateText,
+                modifier = Modifier.width(18.dp)
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(28.dp)
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onDoubleTap = { onBalanceChange(0f) },
+                            onTap = { offset -> onBalanceChange(mapXToBalance(offset.x, size.width.toFloat())) }
+                        )
+                    }
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures { change, _ ->
+                            change.consume()
+                            onBalanceChange(mapXToBalance(change.position.x, size.width.toFloat()))
+                        }
+                    }
+            ) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val cy = size.height / 2f
+                    val frac = ((balance + 1f) / 2f).coerceIn(0f, 1f)
+                    val thumbX = (size.width * frac).coerceIn(8.dp.toPx(), size.width - 8.dp.toPx())
+
+                    drawLine(
+                        color = Color(0xFF28304B),
+                        start = Offset(0f, cy),
+                        end = Offset(size.width, cy),
+                        strokeWidth = 2.dp.toPx()
+                    )
+
+                    val ticks = 12
+                    for (t in 0..ticks) {
+                        val tx = size.width * (t.toFloat() / ticks)
+                        val tickH = if (t == ticks / 2) 10.dp.toPx() else 5.dp.toPx()
+                        drawLine(
+                            color = Color(0xFF343D5E),
+                            start = Offset(tx, cy - tickH / 2f),
+                            end = Offset(tx, cy + tickH / 2f),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+
+                    val midX = size.width / 2f
+                    if (kotlin.math.abs(thumbX - midX) > 2f) {
+                        drawLine(
+                            color = VinylColors.AmberGold,
+                            start = Offset(midX, cy),
+                            end = Offset(thumbX, cy),
+                            strokeWidth = 2.6.dp.toPx()
+                        )
+                    }
+
+                    drawCircle(
+                        color = VinylColors.AmberGold.copy(alpha = 0.42f),
+                        radius = 11.dp.toPx(),
+                        center = Offset(thumbX, cy)
+                    )
+                    drawCircle(
+                        color = VinylColors.ChampagneGold,
+                        radius = 5.5.dp.toPx(),
+                        center = Offset(thumbX, cy)
+                    )
+                }
+            }
+            Text(
+                text = "R",
+                style = MaterialTheme.typography.labelMedium,
+                color = VinylColors.MutedSlateText,
+                modifier = Modifier.width(18.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.End
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = readout,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = Color(0xFF818CF8)
+        )
     }
 }
 
@@ -509,15 +643,36 @@ private fun VerticalEqFaderColumn(
                 val trackW = 4.dp.toPx()
                 val thumbY = padY + (1f - fraction) * usableH
 
+                // Bilateral console tick marks flanking the fader track (exact EQ Studio detail)
+                val tickCount = 9
+                for (t in 0 until tickCount) {
+                    val ty = padY + (t.toFloat() / (tickCount - 1)) * usableH
+                    val tickLen = if (t == tickCount / 2) 6.dp.toPx() else 4.dp.toPx()
+                    val tickGap = 9.dp.toPx()
+                    val tickColor = Color(0xFF2B324E).copy(alpha = 0.85f)
+                    drawLine(
+                        color = tickColor,
+                        start = Offset(centerX - tickGap - tickLen, ty),
+                        end = Offset(centerX - tickGap, ty),
+                        strokeWidth = 1.dp.toPx()
+                    )
+                    drawLine(
+                        color = tickColor,
+                        start = Offset(centerX + tickGap, ty),
+                        end = Offset(centerX + tickGap + tickLen, ty),
+                        strokeWidth = 1.dp.toPx()
+                    )
+                }
+
                 // Background recessed fader track
                 drawRoundRect(
-                    color = Color(0xFF1F2642),
+                    color = Color(0xFF0E111B),
                     topLeft = Offset(centerX - trackW / 2f, padY),
                     size = Size(trackW, usableH),
                     cornerRadius = CornerRadius(trackW, trackW)
                 )
 
-                // Active glowing violet -> cyan track from bottom to thumb
+                // Active glowing violet -> electric blue track from bottom to thumb
                 val activeH = (padY + usableH - thumbY).coerceAtLeast(0f)
                 if (enabled && activeH > 1f) {
                     drawRoundRect(
@@ -538,26 +693,26 @@ private fun VerticalEqFaderColumn(
                     )
                 }
 
-                // Glowing horizontal pill fader cap (matching Midnight Echo EQ Studio)
-                val capW = 24.dp.toPx()
-                val capH = 12.dp.toPx()
+                // Vertical matte console fader knob + centered glowing violet-blue LED bar (exact EQ Studio detail)
+                val capW = 20.dp.toPx()
+                val capH = 26.dp.toPx()
                 if (enabled) {
                     drawCircle(
-                        color = VinylColors.AmberGold.copy(alpha = 0.34f),
-                        radius = 16.dp.toPx(),
+                        color = VinylColors.AmberGold.copy(alpha = 0.30f),
+                        radius = 18.dp.toPx(),
                         center = Offset(centerX, thumbY)
                     )
                 }
                 drawRoundRect(
-                    color = if (enabled) Color(0xFF2B3560) else Color(0xFF1E2338),
+                    color = if (enabled) Color(0xFF212842) else Color(0xFF1A1F33),
                     topLeft = Offset(centerX - capW / 2f, thumbY - capH / 2f),
                     size = Size(capW, capH),
-                    cornerRadius = CornerRadius(capH / 2f, capH / 2f)
+                    cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
                 )
                 drawRoundRect(
                     color = if (enabled) VinylColors.ChampagneGold else VinylColors.DimText,
-                    topLeft = Offset(centerX - capW * 0.3f, thumbY - 1.5.dp.toPx()),
-                    size = Size(capW * 0.6f, 3.dp.toPx()),
+                    topLeft = Offset(centerX - capW * 0.28f, thumbY - 1.5.dp.toPx()),
+                    size = Size(capW * 0.56f, 3.dp.toPx()),
                     cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
                 )
             }

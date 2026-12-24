@@ -7,8 +7,10 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.ln
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -59,8 +61,33 @@ class AudioSpectrumProcessor(
         // Inspect a read-only slice preserving native LITTLE_ENDIAN PCM byte order
         analyzeBuffer(inputBuffer.duplicate().order(inputBuffer.order()))
 
+        val balance = PlaybackServiceBridge.stereoBalanceValue
         val outputBuffer = replaceOutputBuffer(remaining)
-        outputBuffer.put(inputBuffer)
+
+        if (channelCount == 2 && abs(balance) >= 0.005f) {
+            val leftGain = if (balance > 0f) (1f - balance).coerceIn(0f, 1f) else 1f
+            val rightGain = if (balance < 0f) (1f + balance).coerceIn(0f, 1f) else 1f
+            if (encoding == C.ENCODING_PCM_FLOAT) {
+                while (inputBuffer.remaining() >= 8) {
+                    val l = (inputBuffer.getFloat() * leftGain).coerceIn(-1f, 1f)
+                    val r = (inputBuffer.getFloat() * rightGain).coerceIn(-1f, 1f)
+                    outputBuffer.putFloat(l)
+                    outputBuffer.putFloat(r)
+                }
+            } else {
+                while (inputBuffer.remaining() >= 4) {
+                    val l = (inputBuffer.getShort() * leftGain).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                    val r = (inputBuffer.getShort() * rightGain).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                    outputBuffer.putShort(l)
+                    outputBuffer.putShort(r)
+                }
+            }
+            if (inputBuffer.hasRemaining()) {
+                outputBuffer.put(inputBuffer)
+            }
+        } else {
+            outputBuffer.put(inputBuffer)
+        }
         outputBuffer.flip()
     }
 

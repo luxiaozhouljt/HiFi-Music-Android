@@ -119,6 +119,7 @@ data class MusicUiState(
     val isSearching: Boolean = false,
 
     val equalizer: EqualizerUiState = EqualizerUiState(),
+    val stereoBalance: Float = 0f,
     val sleepTimer: SleepTimerState = SleepTimerState(),
     val cacheStats: CacheStats = CacheStats(),
     val cachedTrackKeys: Set<String> = emptySet(),
@@ -199,6 +200,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             PlaybackServiceBridge.audioTelemetry.collect { tel ->
                 _uiState.update { it.copy(audioTelemetry = tel) }
+            }
+        }
+        viewModelScope.launch {
+            PlaybackServiceBridge.stereoBalance.collect { bal ->
+                _uiState.update { it.copy(stereoBalance = bal) }
             }
         }
     }
@@ -1055,6 +1061,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setBassBoostStrength(strength: Int) {
         HardwareEqualizerManager.setBassBoostStrength(strength)
+    }
+
+    fun setStereoBalance(balance: Float) {
+        PlaybackServiceBridge.setStereoBalance(balance)
     }
 
     private fun persistEqualizerState() {

@@ -206,21 +206,21 @@ fun MidnightOrbitalDisc(
 
     Box(
         modifier = modifier
-            .size(264.dp)
+            .size(276.dp)
             .scale(discScale),
         contentAlignment = Alignment.Center
     ) {
-        // Outer luminous orbital ring + progress arc + glowing starlight tip
+        // Outer luminous orbital ring + 72 celestial micro-dots + progress arc + starlight tip
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
-            val outerR = size.minDimension / 2f - 12.dp.toPx()
+            val outerR = size.minDimension / 2f - 20.dp.toPx()
 
             // Soft celestial ambient halo behind the disc
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        VinylColors.AmberGold.copy(alpha = if (isPlaying) 0.30f else 0.16f),
-                        VinylColors.CyanSpark.copy(alpha = if (isPlaying) 0.12f else 0.05f),
+                        VinylColors.AmberGold.copy(alpha = if (isPlaying) 0.28f else 0.14f),
+                        VinylColors.CyanSpark.copy(alpha = if (isPlaying) 0.10f else 0.04f),
                         Color.Transparent
                     ),
                     center = center,
@@ -230,25 +230,42 @@ fun MidnightOrbitalDisc(
                 center = center
             )
 
-            // Subtle dark glass bezel circle
+            // 72 delicate outer micro-dots encircling the dial (exact Midnight Echo detail)
+            val dotRingR = outerR + 11.dp.toPx()
+            val dotCount = 72
+            for (d in 0 until dotCount) {
+                val angleRad = (-90.0 + d * (360.0 / dotCount)) * (PI / 180.0)
+                val dotPos = Offset(
+                    center.x + (cos(angleRad) * dotRingR).toFloat(),
+                    center.y + (sin(angleRad) * dotRingR).toFloat()
+                )
+                val isLit = (d.toFloat() / dotCount) <= clampedProgress
+                drawCircle(
+                    color = if (isLit) Color(0xFF7C88B8).copy(alpha = 0.55f) else Color(0xFF394162).copy(alpha = 0.34f),
+                    radius = if (d % 6 == 0) 1.3.dp.toPx() else 0.9.dp.toPx(),
+                    center = dotPos
+                )
+            }
+
+            // Deep recessed dark bezel groove around circular artwork
             drawCircle(
-                color = Color(0xFF101426),
-                radius = outerR - 6.dp.toPx(),
+                color = Color(0xFF0C0F1B),
+                radius = outerR - 4.dp.toPx(),
                 center = center
             )
 
             // Base inactive track ring
             drawCircle(
-                color = Color(0xFF232A48).copy(alpha = 0.72f),
+                color = Color(0xFF20263D).copy(alpha = 0.85f),
                 radius = outerR,
                 center = center,
-                style = Stroke(width = 2.6.dp.toPx())
+                style = Stroke(width = 2.4.dp.toPx())
             )
 
-            // Inner hairline ring
+            // Inner subtle glass bezel ring
             drawCircle(
-                color = Color.White.copy(alpha = 0.08f),
-                radius = outerR - 10.dp.toPx(),
+                color = Color.White.copy(alpha = 0.07f),
+                radius = outerR - 11.dp.toPx(),
                 center = center,
                 style = Stroke(width = 1.dp.toPx())
             )
@@ -263,8 +280,8 @@ fun MidnightOrbitalDisc(
                 brush = Brush.sweepGradient(
                     colors = listOf(
                         VinylColors.CyanSpark.copy(alpha = 0.36f),
-                        VinylColors.VioletBright.copy(alpha = 0.42f),
-                        VinylColors.IndigoDeep.copy(alpha = 0.36f),
+                        VinylColors.VioletBright.copy(alpha = 0.46f),
+                        VinylColors.IndigoDeep.copy(alpha = 0.38f),
                         VinylColors.CyanSpark.copy(alpha = 0.36f)
                     ),
                     center = center
@@ -277,7 +294,7 @@ fun MidnightOrbitalDisc(
                 style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round)
             )
 
-            // Crisp luminous progress arc
+            // Crisp luminous progress arc (electric violet -> indigo -> sky cyan)
             drawArc(
                 brush = Brush.sweepGradient(
                     colors = listOf(
@@ -293,7 +310,7 @@ fun MidnightOrbitalDisc(
                 useCenter = false,
                 topLeft = arcTopLeft,
                 size = arcSize,
-                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round)
             )
 
             // Luminous starlight orb at progress tip
@@ -303,24 +320,24 @@ fun MidnightOrbitalDisc(
                 center.y + (sin(tipRad) * outerR).toFloat()
             )
             drawCircle(
-                color = VinylColors.CyanSpark.copy(alpha = 0.42f),
+                color = VinylColors.CyanSpark.copy(alpha = 0.45f),
                 radius = 9.dp.toPx(),
                 center = tipPos
             )
             drawCircle(
                 color = Color(0xFFE0F2FE),
-                radius = 3.8.dp.toPx(),
+                radius = 3.6.dp.toPx(),
                 center = tipPos
             )
         }
 
-        // Circular rotating album artwork centered inside the orbital ring
+        // Circular rotating album artwork centered inside the recessed bezel
         Box(
             modifier = Modifier
-                .size(204.dp)
+                .size(198.dp)
                 .shadow(24.dp, CircleShape)
                 .clip(CircleShape)
-                .border(1.5.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                .border(1.2.dp, Color.White.copy(alpha = 0.12f), CircleShape)
                 .background(
                     Brush.radialGradient(
                         listOf(Color(0xFF1F2747), Color(0xFF0E1224))

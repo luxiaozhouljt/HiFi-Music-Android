@@ -616,7 +616,8 @@ private fun XingXianApp(
             onSelectEqPreset = viewModel::selectEqualizerPreset,
             onSetEqBandLevel = viewModel::setEqualizerBandLevel,
             onSetBassBoostEnabled = viewModel::setBassBoostEnabled,
-            onSetBassBoostStrength = viewModel::setBassBoostStrength
+            onSetBassBoostStrength = viewModel::setBassBoostStrength,
+            onSetStereoBalance = viewModel::setStereoBalance
         )
     }
 
