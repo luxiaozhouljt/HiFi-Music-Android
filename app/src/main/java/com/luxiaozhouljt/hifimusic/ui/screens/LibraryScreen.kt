@@ -26,8 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -57,7 +56,6 @@ import com.luxiaozhouljt.hifimusic.core.library.TrackLibraryEngine
 import com.luxiaozhouljt.hifimusic.core.model.AlbumGroup
 import com.luxiaozhouljt.hifimusic.core.model.Track
 import com.luxiaozhouljt.hifimusic.ui.components.ArtistCircleCard
-import com.luxiaozhouljt.hifimusic.ui.components.KipCircularIconButton
 import com.luxiaozhouljt.hifimusic.ui.components.TrackRowItem
 import com.luxiaozhouljt.hifimusic.ui.components.VinylAlbumSleeveCard
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
@@ -76,17 +74,13 @@ enum class LibraryViewTab(val label: String, val headline: String) {
     FOLDERS("目录", "目录浏览")
 }
 
-/**
- * Exact KIP Explore Library Screen:
- * Bold Acid-Lime (#D8F86A) rounded-bottom header card with crisp pure black typography & outlined circular buttons,
- * followed by solid-white / dark-charcoal count-badged filter pills and 2-column KIP grids.
- */
 @Composable
 fun LibraryScreen(
     uiState: MusicUiState,
     initialTab: LibraryViewTab = LibraryViewTab.SONGS,
     onBack: () -> Unit,
-    onPlayTracks: (List<Track>, Int) -> Unit,
+    onSelectTrack: (List<Track>, Int) -> Unit,
+    onPlayAll: (List<Track>) -> Unit,
     onEnqueueNext: (Track) -> Unit,
     onToggleFavorite: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
@@ -95,7 +89,7 @@ fun LibraryScreen(
     onRequestLocalPermission: () -> Unit,
     onScanLocal: () -> Unit,
     onSyncRemote: () -> Unit,
-    onOpenScanFilters: () -> Unit,
+    onShuffleRadio: (List<Track>) -> Unit,
     onGoRemoteServers: () -> Unit
 ) {
     var sourceFilter by rememberSaveable { mutableStateOf(SourceFilter.ALL) }
@@ -161,97 +155,49 @@ fun LibraryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(VinylColors.ObsidianBg)
+            .background(VinylColors.Background)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {}
             )
     ) {
-        // Exact KIP Acid-Lime Rounded-Bottom Top Header Block
-        Surface(
-            shape = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp),
-            color = VinylColors.AcidLime,
-            modifier = Modifier.fillMaxWidth()
+        Row(
+            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(start = 10.dp, end = 18.dp, top = 8.dp, bottom = 18.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = {
-                            if (drillTitle != null) {
-                                drillTitle = null
-                                drillKind = null
-                            } else {
-                                onBack()
-                            }
-                        }
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "返回",
-                            tint = VinylColors.OnAcidLime
-                        )
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        KipCircularIconButton(
-                            icon = Icons.Rounded.FilterList,
-                            contentDescription = "过滤",
-                            onClick = onOpenScanFilters,
-                            onLightSurface = true,
-                            size = 36.dp
-                        )
-                        KipCircularIconButton(
-                            icon = Icons.Rounded.Dns,
-                            contentDescription = "远程曲库",
-                            onClick = onGoRemoteServers,
-                            onLightSurface = true,
-                            size = 36.dp
-                        )
-                        KipCircularIconButton(
-                            icon = Icons.Rounded.Refresh,
-                            contentDescription = "刷新曲库",
-                            onClick = ::triggerRefresh,
-                            onLightSurface = true,
-                            size = 36.dp
-                        )
-                    }
+            IconButton(onClick = {
+                if (drillTitle != null) {
+                    drillTitle = null
+                    drillKind = null
+                } else onBack()
+            }) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回", tint = VinylColors.Ink)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = drillTitle ?: "全部曲库",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = VinylColors.Ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (drillTitle != null) "${displayedTracks.size} 首曲目"
+                        else "${scopedTracks.size} 首歌曲 · ${scopedAlbums.size} 张专辑 · ${scopedArtists.size} 位歌手",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = VinylColors.SecondaryInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (displayedTracks.isNotEmpty()) {
+                IconButton(onClick = { onShuffleRadio(displayedTracks) }) {
+                    Icon(Icons.Rounded.Shuffle, "随机播放", tint = VinylColors.Accent)
                 }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Column(modifier = Modifier.padding(horizontal = 10.dp)) {
-                    Text(
-                        text = drillTitle ?: viewTab.headline,
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontSize = 25.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = VinylColors.OnAcidLime,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = if (drillTitle != null) {
-                            "${displayedTracks.size} 首曲目"
-                        } else {
-                            "${scopedTracks.size} 首歌曲 · ${scopedAlbums.size} 张专辑 · ${scopedArtists.size} 位歌手"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = VinylColors.OnAcidLime.copy(alpha = 0.72f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+            }
+            IconButton(onClick = ::triggerRefresh) {
+                Icon(Icons.Rounded.Refresh, "刷新曲库", tint = VinylColors.Ink)
             }
         }
 
@@ -260,13 +206,12 @@ fun LibraryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(2.dp),
-                color = VinylColors.AcidLime,
+                color = VinylColors.Accent,
                 trackColor = Color.Transparent
             )
         }
 
         if (drillTitle == null) {
-            // Exact KIP Count-Badged Filter Pills Row (Selected = Solid White + Black Dot; Unselected = Dark Charcoal)
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -281,7 +226,7 @@ fun LibraryScreen(
                     }
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = if (active) Color.White else VinylColors.SlateCard,
+                        color = if (active) VinylColors.Accent else VinylColors.Panel,
                         border = if (active) null else BorderStroke(0.8.dp, VinylColors.HairlineBorder),
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
@@ -298,19 +243,19 @@ fun LibraryScreen(
                                     fontSize = 12.5.sp,
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                                 ),
-                                color = if (active) VinylColors.OnAcidLime else VinylColors.MistText
+                                color = if (active) VinylColors.OnAccent else VinylColors.Ink
                             )
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(if (active) VinylColors.OnAcidLime else VinylColors.ElevatedCard)
+                                    .background(if (active) VinylColors.OnAccent else VinylColors.ElevatedCard)
                                     .padding(horizontal = 7.dp, vertical = 2.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = "$count",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (active) Color.White else VinylColors.MutedSlateText
+                                    color = if (active) VinylColors.Accent else VinylColors.SecondaryInk
                                 )
                             }
                         }
@@ -335,7 +280,7 @@ fun LibraryScreen(
                             fontSize = 12.5.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
                         ),
-                        color = if (active) VinylColors.AcidLime else VinylColors.DimText,
+                        color = if (active) VinylColors.Accent else VinylColors.DimText,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .clickable { sourceFilter = sf }
@@ -353,7 +298,8 @@ fun LibraryScreen(
                     tracks = displayedTracks,
                     keyPrefix = "drill_${drillKind}_${drillTitle}",
                     uiState = uiState,
-                    onPlayTracks = onPlayTracks,
+                    onSelectTrack = onSelectTrack,
+                    onPlayAll = onPlayAll,
                     onEnqueueNext = onEnqueueNext,
                     onToggleFavorite = onToggleFavorite,
                     onAddToPlaylist = onAddToPlaylist,
@@ -390,7 +336,8 @@ fun LibraryScreen(
                     tracks = scopedTracks,
                     keyPrefix = "lib_songs_${sourceFilter.name}",
                     uiState = uiState,
-                    onPlayTracks = onPlayTracks,
+                    onSelectTrack = onSelectTrack,
+                    onPlayAll = onPlayAll,
                     onEnqueueNext = onEnqueueNext,
                     onToggleFavorite = onToggleFavorite,
                     onAddToPlaylist = onAddToPlaylist,
@@ -413,14 +360,14 @@ fun LibraryScreen(
                             VinylAlbumSleeveCard(
                                 album = pair[0],
                                 onClick = { onOpenAlbum(pair[0]) },
-                                onQuickPlay = { onPlayTracks(pair[0].tracks, 0) },
+                                onQuickPlay = { onPlayAll(pair[0].tracks) },
                                 modifier = Modifier.weight(1f)
                             )
                             if (pair.size > 1) {
                                 VinylAlbumSleeveCard(
                                     album = pair[1],
                                     onClick = { onOpenAlbum(pair[1]) },
-                                    onQuickPlay = { onPlayTracks(pair[1].tracks, 0) },
+                                    onQuickPlay = { onPlayAll(pair[1].tracks) },
                                     modifier = Modifier.weight(1f)
                                 )
                             } else {
@@ -477,7 +424,7 @@ fun LibraryScreen(
                     itemsIndexed(items = scopedFolders, key = { idx, e -> "fld_${idx}_${e.key}" }) { _, entry ->
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = VinylColors.SlateCard,
+                            color = VinylColors.Panel,
                             border = BorderStroke(0.8.dp, VinylColors.HairlineBorder),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -491,11 +438,11 @@ fun LibraryScreen(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.Folder, contentDescription = null, tint = VinylColors.AcidLime)
+                                Icon(Icons.Rounded.Folder, contentDescription = null, tint = VinylColors.Accent)
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(entry.key, style = MaterialTheme.typography.titleMedium, color = VinylColors.MistText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${entry.value.size} 首", style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText)
+                                    Text(entry.key, style = MaterialTheme.typography.titleMedium, color = VinylColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${entry.value.size} 首", style = MaterialTheme.typography.labelMedium, color = VinylColors.SecondaryInk)
                                 }
                             }
                         }
@@ -511,7 +458,8 @@ private fun LibraryTrackList(
     tracks: List<Track>,
     keyPrefix: String,
     uiState: MusicUiState,
-    onPlayTracks: (List<Track>, Int) -> Unit,
+    onSelectTrack: (List<Track>, Int) -> Unit,
+    onPlayAll: (List<Track>) -> Unit,
     onEnqueueNext: (Track) -> Unit,
     onToggleFavorite: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
@@ -531,18 +479,18 @@ private fun LibraryTrackList(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = VinylColors.AcidLime,
+                        color = VinylColors.Accent,
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
-                            .clickable { onPlayTracks(tracks, 0) }
+                            .clickable { onPlayAll(tracks) }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = VinylColors.OnAcidLime, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = VinylColors.OnAccent, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("播放全部", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = VinylColors.OnAcidLime)
+                            Text("播放全部", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = VinylColors.OnAccent)
                         }
                     }
                 }
@@ -558,7 +506,7 @@ private fun LibraryTrackList(
                 isPlaying = uiState.isPlaying,
                 isFavorite = track.stableKey in uiState.favoriteKeys,
                 isCachedOffline = track.stableKey in uiState.cachedTrackKeys,
-                onClick = { onPlayTracks(tracks, index) },
+                onClick = { onSelectTrack(tracks, index) },
                 onEnqueueNext = { onEnqueueNext(track) },
                 onToggleFavorite = { onToggleFavorite(track) },
                 onAddToPlaylist = { onAddToPlaylist(track) },
@@ -576,13 +524,13 @@ private fun SimpleEmptyAction(
 ) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(message, style = MaterialTheme.typography.bodyMedium, color = VinylColors.MutedSlateText)
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = VinylColors.SecondaryInk)
             Spacer(modifier = Modifier.height(14.dp))
             Button(
                 onClick = onAction,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = VinylColors.AcidLime,
-                    contentColor = VinylColors.OnAcidLime
+                    containerColor = VinylColors.Accent,
+                    contentColor = VinylColors.OnAccent
                 ),
                 shape = RoundedCornerShape(999.dp)
             ) {

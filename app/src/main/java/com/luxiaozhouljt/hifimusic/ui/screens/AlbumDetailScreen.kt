@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,22 +45,18 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.luxiaozhouljt.hifimusic.core.model.AlbumGroup
 import com.luxiaozhouljt.hifimusic.core.model.Track
-import com.luxiaozhouljt.hifimusic.ui.components.KipCircularIconButton
+import com.luxiaozhouljt.hifimusic.ui.components.RoundIconButton
 import com.luxiaozhouljt.hifimusic.ui.components.TrackRowItem
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
 import com.luxiaozhouljt.hifimusic.viewmodel.MusicUiState
 
-/**
- * Exact KIP Details Screen:
- * Full-bleed atmospheric top hero artwork dissolving into carbon black,
- * bold left-aligned title & stats, paired with circular dark Shuffle + bold Acid-Lime circular Play button.
- */
 @Composable
 fun AlbumDetailScreen(
     album: AlbumGroup,
     uiState: MusicUiState,
     onBack: () -> Unit,
-    onPlayTracks: (List<Track>, Int) -> Unit,
+    onSelectTrack: (List<Track>, Int) -> Unit,
+    onPlayAll: (List<Track>) -> Unit,
     onEnqueueNext: (Track) -> Unit,
     onToggleFavorite: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
@@ -83,7 +78,7 @@ fun AlbumDetailScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(VinylColors.ObsidianBg)
+            .background(VinylColors.Background)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -94,8 +89,7 @@ fun AlbumDetailScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 28.dp)
         ) {
-            // Exact KIP Full-Bleed Hero Header + Editorial Overlay
-            item(key = "kip_album_hero") {
+            item(key = "album_hero") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -111,7 +105,7 @@ fun AlbumDetailScreen(
                         Icon(
                             imageVector = Icons.Rounded.Album,
                             contentDescription = null,
-                            tint = VinylColors.AcidLime.copy(alpha = 0.25f),
+                            tint = VinylColors.Accent.copy(alpha = 0.25f),
                             modifier = Modifier.size(84.dp)
                         )
                         if (!album.artworkUri.isNullOrBlank()) {
@@ -124,17 +118,16 @@ fun AlbumDetailScreen(
                         }
                     }
 
-                    // Smooth dark fade into pure carbon black at bottom
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
                                     colorStops = arrayOf(
-                                        0.0f to VinylColors.ObsidianBg.copy(alpha = 0.55f),
+                                        0.0f to VinylColors.Background.copy(alpha = 0.86f),
                                         0.35f to Color.Transparent,
-                                        0.72f to VinylColors.ObsidianBg.copy(alpha = 0.85f),
-                                        1.0f to VinylColors.ObsidianBg
+                                        0.68f to VinylColors.Background.copy(alpha = 0.94f),
+                                        1.0f to VinylColors.Background
                                     )
                                 )
                             )
@@ -148,7 +141,7 @@ fun AlbumDetailScreen(
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        KipCircularIconButton(
+                        RoundIconButton(
                             icon = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "返回",
                             onClick = onBack,
@@ -160,10 +153,10 @@ fun AlbumDetailScreen(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(CircleShape)
-                                    .background(VinylColors.ObsidianBg.copy(alpha = 0.55f))
+                                    .background(VinylColors.Background.copy(alpha = 0.86f))
                                     .border(
                                         1.dp,
-                                        if (allAlbumCached) VinylColors.LosslessEmerald else Color.White.copy(alpha = 0.25f),
+                                        if (allAlbumCached) VinylColors.LosslessEmerald else VinylColors.HairlineBorder,
                                         CircleShape
                                     )
                                     .clickable(enabled = !uiState.preCacheProgress.active) {
@@ -175,13 +168,13 @@ fun AlbumDetailScreen(
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(20.dp),
                                         strokeWidth = 2.dp,
-                                        color = VinylColors.AcidLime
+                                        color = VinylColors.Accent
                                     )
                                 } else {
                                     Icon(
                                         imageVector = if (allAlbumCached) Icons.Rounded.CloudDone else Icons.Rounded.CloudDownload,
                                         contentDescription = "离线缓存整张专辑",
-                                        tint = if (allAlbumCached) VinylColors.LosslessEmerald else VinylColors.MistText,
+                                        tint = if (allAlbumCached) VinylColors.LosslessEmerald else VinylColors.Ink,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
@@ -189,7 +182,6 @@ fun AlbumDetailScreen(
                         }
                     }
 
-                    // Bottom-Anchored KIP Title, Metadata & Shuffle + Acid-Lime Play Controls
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
@@ -202,7 +194,7 @@ fun AlbumDetailScreen(
                                 fontSize = 27.sp,
                                 fontWeight = FontWeight.Bold
                             ),
-                            color = VinylColors.MistText,
+                            color = VinylColors.Ink,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -214,7 +206,7 @@ fun AlbumDetailScreen(
                                 append(" · ${album.sourceLabel}")
                             },
                             style = MaterialTheme.typography.bodyMedium,
-                            color = VinylColors.MutedSlateText,
+                            color = VinylColors.SecondaryInk,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -231,46 +223,44 @@ fun AlbumDetailScreen(
                                     if (isCachingThisAlbum) append(" · 缓存 ${uiState.preCacheProgress.overallPercent}%")
                                 },
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (isCachingThisAlbum) VinylColors.AcidLime else VinylColors.MutedSlateText,
+                                color = if (isCachingThisAlbum) VinylColors.Accent else VinylColors.SecondaryInk,
                                 modifier = Modifier.weight(1f)
                             )
 
-                            // Circular dark Shuffle button
                             Box(
                                 modifier = Modifier
                                     .size(42.dp)
                                     .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.10f))
+                                    .background(VinylColors.Panel)
                                     .border(0.8.dp, VinylColors.HairlineBorder, CircleShape)
                                     .clickable {
                                         val shuffled = album.tracks.shuffled()
-                                        onPlayTracks(shuffled, 0)
+                                        onPlayAll(shuffled)
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     Icons.Rounded.Shuffle,
                                     contentDescription = "随机播放",
-                                    tint = VinylColors.MistText,
+                                    tint = VinylColors.Ink,
                                     modifier = Modifier.size(19.dp)
                                 )
                             }
 
                             Spacer(modifier = Modifier.width(12.dp))
 
-                            // Exact KIP Acid-Lime Solid Circular Play Button
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(CircleShape)
-                                    .background(VinylColors.AcidLime)
-                                    .clickable { onPlayTracks(album.tracks, 0) },
+                                    .background(VinylColors.Accent)
+                                    .clickable { onPlayAll(album.tracks) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     Icons.Rounded.PlayArrow,
                                     contentDescription = "播放全部",
-                                    tint = VinylColors.OnAcidLime,
+                                    tint = VinylColors.OnAccent,
                                     modifier = Modifier.size(28.dp)
                                 )
                             }
@@ -279,7 +269,7 @@ fun AlbumDetailScreen(
                 }
             }
 
-            item(key = "kip_album_gap") { Spacer(modifier = Modifier.height(8.dp)) }
+            item(key = "album_gap") { Spacer(modifier = Modifier.height(8.dp)) }
 
             itemsIndexed(
                 items = album.tracks,
@@ -292,7 +282,7 @@ fun AlbumDetailScreen(
                         isPlaying = uiState.isPlaying,
                         isFavorite = track.stableKey in uiState.favoriteKeys,
                         isCachedOffline = track.stableKey in uiState.cachedTrackKeys,
-                        onClick = { onPlayTracks(album.tracks, idx) },
+                        onClick = { onSelectTrack(album.tracks, idx) },
                         onEnqueueNext = { onEnqueueNext(track) },
                         onToggleFavorite = { onToggleFavorite(track) },
                         onAddToPlaylist = { onAddToPlaylist(track) },

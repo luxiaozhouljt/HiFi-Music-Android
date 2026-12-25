@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.ParserException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
@@ -344,18 +345,7 @@ object AudioCacheHolder {
                 succeeded++
                 onTrackSucceeded(track)
             }
-
-            onProgress(
-                OfflineCacheProgressUpdate(
-                    completedTracks = idx + 1,
-                    totalTracks = total,
-                    currentTrack = track,
-                    bytesCached = 0L,
-                    totalBytes = 0L,
-                    currentTrackPercent = if (ok) 100 else 0,
-                    overallPercent = (((idx + 1) * 100f) / total).roundToInt().coerceIn(0, 100)
-                )
-            )
+            // The next iteration reports its own title and index together, including after failures.
         }
         succeeded
     }
@@ -446,6 +436,10 @@ object AudioCacheHolder {
                 runCatching { cache.removeResource(key) }
             }
         }
+        clearCoverCache(context)
+    }
+
+    suspend fun clearCoverCache(context: Context): CacheStats = withContext(Dispatchers.IO) {
         runCatching {
             val loader = SingletonImageLoader.get(context)
             loader.memoryCache?.clear()
@@ -478,7 +472,23 @@ object AudioCacheHolder {
             val scheme = dataSpec.uri.scheme?.lowercase()
             val chosen = if (scheme == "http" || scheme == "https") httpDataSource else localDataSource
             active = chosen
-            return chosen.open(dataSpec)
+            val length = chosen.open(dataSpec)
+            // Some servers ignore the requested conversion and send the full lossless stream.
+            // Stop at the headers, before the decoder starts filling its playback buffer.
+            if (chosen === httpDataSource && dataSpec.key?.startsWith("NAVIDROME_SUBSONIC:") == true &&
+                dataSpec.uri.getQueryParameter("format") == "mp3" &&
+                dataSpec.key?.endsWith(":mp3_${dataSpec.uri.getQueryParameter("maxBitRate")}") == true
+            ) {
+                val type = chosen.responseHeaders.entries.firstOrNull {
+                    it.key.equals("Content-Type", ignoreCase = true)
+                }?.value?.firstOrNull()?.substringBefore(';')?.trim()?.lowercase()
+                if (type in setOf("audio/flac", "audio/x-flac", "audio/wav", "audio/x-wav", "audio/vnd.wave") ||
+                    (length == 0L && dataSpec.position == 0L)
+                ) {
+                    throw ParserException.createForUnsupportedContainerFeature("Requested MP3 stream unavailable")
+                }
+            }
+            return length
         }
 
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {

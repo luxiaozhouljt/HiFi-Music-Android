@@ -4,6 +4,7 @@ import com.luxiaozhouljt.hifimusic.core.model.AudioQualityTier
 import com.luxiaozhouljt.hifimusic.core.model.CellularBitratePolicy
 import com.luxiaozhouljt.hifimusic.core.model.RemoteServerConfig
 import com.luxiaozhouljt.hifimusic.core.model.RemoteServerType
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -23,6 +24,22 @@ class SubsonicProtocolTest {
     )
 
     @Test
+    fun `original data estimate prefers the server file size regardless of requested bitrate`() {
+        val json = """{"subsonic-response":{"searchResult3":{"song":[{"id":"1","duration":240,"size":32100000,"bitRate":1000,"suffix":"flac"}]}}}"""
+        val song = SubsonicProtocol.parseSearchSongs(json, server, isOnWifi = false).single()
+        assertEquals(32.1, song.originalSizeMb!!, 0.001)
+        assertEquals(30.0, song.copy(sourceSizeBytes = 0).originalSizeMb!!, 0.001)
+    }
+
+    @Test
+    fun `old remote catalog without file size needs both duration and bitrate for an estimate`() {
+        val json = """{"subsonic-response":{"searchResult3":{"song":[{"id":"1","duration":120},{"id":"2","size":-5,"bitRate":700}]}}}"""
+        val songs = SubsonicProtocol.parseSearchSongs(json, server, isOnWifi = false)
+        assertEquals(2, songs.size)
+        assertTrue(songs.all { it.originalSizeMb == null })
+    }
+
+    @Test
     fun `builds valid salted MD5 auth token and adaptive Wi-Fi vs cellular stream URLs`() {
         val expectedToken = SubsonicProtocol.md5Hex("secret" + "abc123")
         val wifiUrl = SubsonicProtocol.buildStreamUrl(server, songId = "song-99", isOnWifi = true, saltOverride = "abc123")
@@ -36,6 +53,52 @@ class SubsonicProtocolTest {
         val cellUrl = SubsonicProtocol.buildStreamUrl(server, songId = "song-99", isOnWifi = false, saltOverride = "abc123")
         assertTrue(cellUrl.contains("format=mp3"))
         assertTrue(cellUrl.contains("maxBitRate=192"))
+    }
+
+    @Test
+    fun `manual quality selects the same URL and cache variant on either network`() {
+        for (policy in CellularBitratePolicy.entries) {
+            val fixed = server.copy(playbackOverride = policy)
+            for (wifi in listOf(true, false)) {
+                val url = SubsonicProtocol.buildStreamUrl(fixed, "track", wifi)
+                val variant = SubsonicProtocol.buildStreamVariantKey(fixed, wifi)
+                if (policy.bitrateKbps == 0) {
+                    assertEquals("raw", variant)
+                    assertTrue(url.contains("format=raw"))
+                    assertFalse(url.contains("maxBitRate="))
+                } else {
+                    assertEquals("mp3_${policy.bitrateKbps}", variant)
+                    assertTrue(url.contains("format=mp3"))
+                    assertTrue(url.contains("maxBitRate=${policy.bitrateKbps}"))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `automatic quality retains independent preferences after saving a manual selection`() {
+        val custom = server.copy(
+            wifiPolicy = CellularBitratePolicy.HIGH_320,
+            cellularPolicy = CellularBitratePolicy.SAVER_128,
+            playbackOverride = CellularBitratePolicy.RAW_LOSSLESS
+        )
+        val restored = Json.decodeFromString<RemoteServerConfig>(Json.encodeToString(custom))
+        assertEquals("raw", SubsonicProtocol.buildStreamVariantKey(restored, false))
+        val auto = restored.copy(playbackOverride = null)
+        assertEquals("mp3_320", SubsonicProtocol.buildStreamVariantKey(auto, true))
+        assertEquals("mp3_128", SubsonicProtocol.buildStreamVariantKey(auto, false))
+        assertTrue(SubsonicProtocol.buildStreamUrl(auto, "song", true).contains("maxBitRate=320"))
+        assertTrue(SubsonicProtocol.buildStreamUrl(auto, "song", false).contains("maxBitRate=128"))
+    }
+
+    @Test
+    fun `previous server configurations preserve their mobile quality and use auto by default`() {
+        val legacy = Json.decodeFromString<RemoteServerConfig>(
+            """{"id":"s","name":"Home","type":"NAVIDROME_SUBSONIC","baseUrl":"https://example.invalid","wifiRawLossless":true,"cellularPolicy":"SAVER_128"}"""
+        )
+        assertEquals(null, legacy.playbackOverride)
+        assertEquals("raw", SubsonicProtocol.buildStreamVariantKey(legacy, true))
+        assertEquals("mp3_128", SubsonicProtocol.buildStreamVariantKey(legacy, false))
     }
 
     @Test

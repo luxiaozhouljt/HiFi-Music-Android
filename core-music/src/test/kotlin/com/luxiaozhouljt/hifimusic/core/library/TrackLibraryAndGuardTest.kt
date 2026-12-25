@@ -17,6 +17,22 @@ import org.junit.Test
 class TrackLibraryAndGuardTest {
 
     @Test
+    fun `discovery mix excludes recent tracks and limits large libraries`() {
+        val songs = (1..60).map { Track("$it", "Song $it", "Artist", "Album", "file:///$it") }
+        val recent = songs.take(12).map { it.stableKey }
+        val mix = TrackLibraryEngine.discoveryMix(songs, recent)
+        assertEquals(30, mix.distinct().size)
+        assertTrue(mix.all { it in songs && it.stableKey !in recent })
+    }
+
+    @Test
+    fun `discovery mix handles a fully played or empty library`() {
+        val song = Track("1", "Song", "Artist", "Album", "file:///song")
+        assertEquals(listOf(song), TrackLibraryEngine.discoveryMix(listOf(song), listOf(song.stableKey)))
+        assertTrue(TrackLibraryEngine.discoveryMix(emptyList(), emptyList()).isEmpty())
+    }
+
+    @Test
     fun `quality badges strictly reflect real track metadata without inflating low bitrates`() {
         val lowMp3 = AudioQualityResolver.resolve("audio/mpeg", "https://a/b.mp3", sampleRateHz = 44100, bitDepth = 16, bitrateKbps = 128)
         assertEquals(AudioQualityTier.STANDARD_LOSSY, lowMp3.tier)

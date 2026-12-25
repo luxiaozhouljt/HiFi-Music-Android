@@ -27,22 +27,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.outlined.Album
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -63,10 +62,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -78,7 +77,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.luxiaozhouljt.hifimusic.core.model.Track
 import com.luxiaozhouljt.hifimusic.data.LocalMusicScanner
 import com.luxiaozhouljt.hifimusic.player.PlaybackServiceBridge
-import com.luxiaozhouljt.hifimusic.ui.components.GlassMiniPlayerBar
+import com.luxiaozhouljt.hifimusic.ui.components.MiniPlayerBar
 import com.luxiaozhouljt.hifimusic.ui.screens.AboutScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.AlbumDetailScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.HomeScreen
@@ -87,11 +86,11 @@ import com.luxiaozhouljt.hifimusic.ui.screens.LibraryViewTab
 import com.luxiaozhouljt.hifimusic.ui.screens.MineScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.NowPlayingScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.OfflineCacheScreen
+import com.luxiaozhouljt.hifimusic.ui.screens.OriginalQualityDialog
 import com.luxiaozhouljt.hifimusic.ui.screens.RemoteServersScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.SettingsScreen
 import com.luxiaozhouljt.hifimusic.ui.screens.TrackCollectionScreen
-import com.luxiaozhouljt.hifimusic.ui.sheets.AddToPlaylistDialog
-import com.luxiaozhouljt.hifimusic.ui.sheets.CacheManagementBottomSheet
+import com.luxiaozhouljt.hifimusic.ui.sheets.AddToPlaylistSheet
 import com.luxiaozhouljt.hifimusic.ui.sheets.EqualizerBottomSheet
 import com.luxiaozhouljt.hifimusic.ui.sheets.ImportPlaylistDialog
 import com.luxiaozhouljt.hifimusic.ui.sheets.LocalScanFilterDialog
@@ -109,10 +108,9 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
 
-        val obsidianInt = 0xFF0B0C0D.toInt()
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(obsidianInt),
-            navigationBarStyle = SystemBarStyle.dark(obsidianInt)
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
 
         setContent {
@@ -124,8 +122,8 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class RootTab(val label: String, val icon: ImageVector) {
-    DISCOVER("发现", Icons.Rounded.Home),
-    MINE("我的", Icons.Rounded.Person)
+    DISCOVER("发现", Icons.Outlined.Album),
+    MINE("我的", Icons.Outlined.PersonOutline)
 }
 
 private enum class SubPage {
@@ -156,7 +154,7 @@ private fun XingXianApp(
     var activeTab by rememberSaveable { mutableStateOf(RootTab.DISCOVER) }
     var subPage by rememberSaveable { mutableStateOf(SubPage.NONE) }
     var parentSubPage by rememberSaveable { mutableStateOf(SubPage.NONE) }
-    var libraryInitialTab by rememberSaveable { mutableStateOf(LibraryViewTab.SONGS) }
+
     var activePlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -175,10 +173,18 @@ private fun XingXianApp(
     var showEqualizerSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showPlaybackSpeedSheet by remember { mutableStateOf(false) }
-    var showCacheSheet by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
     var showScanFilterDialog by remember { mutableStateOf(false) }
     var trackToAddToPlaylist by remember { mutableStateOf<Track?>(null) }
+
+    fun selectTrack(tracks: List<Track>, index: Int) {
+        val target = tracks.getOrNull(index) ?: return
+        if (viewModel.resumeIfCurrent(target)) {
+            showNowPlaying = true
+        } else {
+            viewModel.playTracks(tracks, index)
+        }
+    }
 
     val selectedAlbum = remember(uiState.albums, selectedAlbumKey) {
         uiState.albums.firstOrNull { it.key == selectedAlbumKey }
@@ -270,26 +276,24 @@ private fun XingXianApp(
         }
     }
 
-    BackHandler(enabled = showNowPlaying || selectedAlbum != null || subPage != SubPage.NONE) {
-        when {
-            showNowPlaying -> showNowPlaying = false
-            selectedAlbum != null -> selectedAlbumKey = null
-            subPage != SubPage.NONE -> navigateBackSubPage()
-        }
-    }
+    BackHandler(enabled = subPage != SubPage.NONE) { navigateBackSubPage() }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(VinylColors.ObsidianBg)
+            .background(VinylColors.Background)
     ) {
         Scaffold(
-            containerColor = VinylColors.ObsidianBg,
+            containerColor = VinylColors.Background,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            bottomBar = {
-                Column(modifier = Modifier.background(VinylColors.ObsidianBg)) {
+            bottomBar = dock@{
+                if (subPage == SubPage.SETTINGS || subPage == SubPage.ABOUT || subPage == SubPage.REMOTE_SERVERS) {
+                    Box(Modifier.fillMaxWidth().navigationBarsPadding())
+                    return@dock
+                }
+                Column(modifier = Modifier.background(VinylColors.Background)) {
                     uiState.currentTrack?.let { currentTrack ->
-                        GlassMiniPlayerBar(
+                        MiniPlayerBar(
                             track = currentTrack,
                             isPlaying = uiState.isPlaying,
                             isBuffering = uiState.isBuffering,
@@ -302,64 +306,31 @@ private fun XingXianApp(
                         )
                     }
 
-                    // Exact KIP Bottom Navigation Bar:
-                    // Active tab = bold Acid-Lime (#D8F86A) circular icon pill; inactive = crisp muted text label
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFF0E1012))
-                            .navigationBarsPadding()
+                    Box(
+                        Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 6.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        HorizontalDivider(color = VinylColors.SubtleDivider, thickness = 0.6.dp)
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(62.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceEvenly
+                            Modifier.widthIn(max = 238.dp).fillMaxWidth()
+                                .background(VinylColors.Dock, CircleShape).padding(4.dp)
                         ) {
                             RootTab.entries.forEach { tab ->
                                 val selected = activeTab == tab
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null
-                                        ) {
+                                val ink = if (selected) VinylColors.Ink else VinylColors.SecondaryInk
+                                Row(
+                                    modifier = Modifier.weight(1f).clip(CircleShape)
+                                        .then(if (selected) Modifier.background(VinylColors.Background) else Modifier)
+                                        .selectable(selected = selected, role = Role.Tab) {
                                             activeTab = tab
                                             subPage = SubPage.NONE
                                             parentSubPage = SubPage.NONE
                                             selectedAlbumKey = null
-                                        }
-                                        .padding(vertical = 8.dp),
-                                    contentAlignment = Alignment.Center
+                                        }.heightIn(min = 48.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
                                 ) {
-                                    if (selected) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(44.dp)
-                                                .clip(CircleShape)
-                                                .background(VinylColors.AcidLime),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = tab.icon,
-                                                contentDescription = tab.label,
-                                                tint = VinylColors.OnAcidLime,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                    } else {
-                                        Text(
-                                            text = tab.label,
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Medium
-                                            ),
-                                            color = VinylColors.MutedSlateText
-                                        )
-                                    }
+                                    Icon(tab.icon, contentDescription = null, tint = ink, modifier = Modifier.size(21.dp))
+                                    Text(tab.label, style = MaterialTheme.typography.bodyMedium, color = ink)
                                 }
                             }
                         }
@@ -376,26 +347,13 @@ private fun XingXianApp(
                     RootTab.DISCOVER -> HomeScreen(
                         uiState = uiState,
                         onQueryChange = viewModel::updateSearchQuery,
-                        onPlayTracks = viewModel::playTracks,
+                        onSelectTrack = ::selectTrack,
                         onEnqueueNext = viewModel::enqueueNext,
                         onToggleFavorite = viewModel::toggleFavorite,
                         onAddToPlaylist = { trackToAddToPlaylist = it },
                         onCacheTracksOffline = viewModel::preCacheTracksOffline,
-                        onShuffleRadio = viewModel::startShuffleRadio,
                         onOpenAlbum = { selectedAlbumKey = it.key },
-                        onOpenFavorites = { openSubPage(SubPage.FAVORITES) },
-                        onOpenAllAlbums = {
-                            libraryInitialTab = LibraryViewTab.ALBUMS
-                            openSubPage(SubPage.LIBRARY)
-                        },
-                        onOpenAllSongs = {
-                            libraryInitialTab = LibraryViewTab.SONGS
-                            openSubPage(SubPage.LIBRARY)
-                        },
-                        onOpenAllArtists = {
-                            libraryInitialTab = LibraryViewTab.ARTISTS
-                            openSubPage(SubPage.LIBRARY)
-                        },
+                        onOpenRecents = { openSubPage(SubPage.RECENTS) },
                         onGoScanLocal = {
                             if (uiState.hasLocalPermission) {
                                 viewModel.scanLocalLibrary(showFeedback = true)
@@ -409,25 +367,12 @@ private fun XingXianApp(
                     RootTab.MINE -> MineScreen(
                         uiState = uiState,
                         resolvePlaylistTracks = viewModel::resolvePlaylistTracks,
-                        onOpenLibrary = {
-                            libraryInitialTab = LibraryViewTab.SONGS
-                            openSubPage(SubPage.LIBRARY)
-                        },
-                        onOpenLibraryAlbums = {
-                            libraryInitialTab = LibraryViewTab.ALBUMS
-                            openSubPage(SubPage.LIBRARY)
-                        },
-                        onOpenLibraryArtists = {
-                            libraryInitialTab = LibraryViewTab.ARTISTS
-                            openSubPage(SubPage.LIBRARY)
-                        },
+                        onOpenLibrary = { openSubPage(SubPage.LIBRARY) },
                         onOpenFavorites = { openSubPage(SubPage.FAVORITES) },
-                        onOpenRecents = { openSubPage(SubPage.RECENTS) },
                         onOpenOfflineCached = {
                             viewModel.refreshCacheStats()
                             openSubPage(SubPage.OFFLINE_CACHED)
                         },
-                        onPlayTracks = viewModel::playTracks,
                         onOpenPlaylist = { pl ->
                             activePlaylistId = pl.id
                             openSubPage(SubPage.PLAYLIST_DETAIL)
@@ -437,7 +382,6 @@ private fun XingXianApp(
                         onDeletePlaylist = viewModel::deletePlaylist,
                         onOpenImportDialog = { showImportDialog = true },
                         onOpenSettings = {
-                            viewModel.refreshCacheStats()
                             notificationsEnabled = hasNotificationPermission(context)
                             openSubPage(SubPage.SETTINGS)
                         }
@@ -453,9 +397,10 @@ private fun XingXianApp(
                     when (subPage) {
                         SubPage.LIBRARY -> LibraryScreen(
                             uiState = uiState,
-                            initialTab = libraryInitialTab,
+                            initialTab = LibraryViewTab.SONGS,
                             onBack = ::navigateBackSubPage,
-                            onPlayTracks = viewModel::playTracks,
+                            onSelectTrack = ::selectTrack,
+                            onPlayAll = { viewModel.playTracks(it) },
                             onEnqueueNext = viewModel::enqueueNext,
                             onToggleFavorite = viewModel::toggleFavorite,
                             onAddToPlaylist = { trackToAddToPlaylist = it },
@@ -466,7 +411,7 @@ private fun XingXianApp(
                             },
                             onScanLocal = { viewModel.scanLocalLibrary(showFeedback = true) },
                             onSyncRemote = viewModel::syncAllRemoteServers,
-                            onOpenScanFilters = { showScanFilterDialog = true },
+                            onShuffleRadio = viewModel::startShuffleRadio,
                             onGoRemoteServers = { openSubPage(SubPage.REMOTE_SERVERS, returnTo = SubPage.LIBRARY) }
                         )
 
@@ -475,7 +420,8 @@ private fun XingXianApp(
                             tracks = uiState.favoriteTracks,
                             uiState = uiState,
                             onBack = ::navigateBackSubPage,
-                            onPlayTracks = viewModel::playTracks,
+                            onSelectTrack = ::selectTrack,
+                            onPlayAll = { viewModel.playTracks(it) },
                             onEnqueueNext = viewModel::enqueueNext,
                             onToggleFavorite = viewModel::toggleFavorite,
                             onAddToPlaylist = { trackToAddToPlaylist = it },
@@ -487,7 +433,8 @@ private fun XingXianApp(
                             tracks = uiState.recentTracks,
                             uiState = uiState,
                             onBack = ::navigateBackSubPage,
-                            onPlayTracks = viewModel::playTracks,
+                            onSelectTrack = ::selectTrack,
+                            onPlayAll = { viewModel.playTracks(it) },
                             onEnqueueNext = viewModel::enqueueNext,
                             onToggleFavorite = viewModel::toggleFavorite,
                             onAddToPlaylist = { trackToAddToPlaylist = it },
@@ -497,11 +444,12 @@ private fun XingXianApp(
                         SubPage.OFFLINE_CACHED -> OfflineCacheScreen(
                             uiState = uiState,
                             onBack = ::navigateBackSubPage,
-                            onPlayTracks = viewModel::playTracks,
+                            onSelectTrack = ::selectTrack,
+                            onPlayAll = { viewModel.playTracks(it) },
                             onEnqueueNext = viewModel::enqueueNext,
                             onToggleFavorite = viewModel::toggleFavorite,
                             onAddToPlaylist = { trackToAddToPlaylist = it },
-                            onCacheTracksOffline = viewModel::preCacheTracksOffline,
+                            onClearCovers = viewModel::clearCoverCache,
                             onCancelPreCache = viewModel::cancelPreCache,
                             onRemoveCachedTrack = viewModel::removeOfflineCacheTrack,
                             onClearAllCaches = viewModel::clearAllCaches
@@ -515,7 +463,8 @@ private fun XingXianApp(
                                     tracks = viewModel.resolvePlaylistTracks(pl),
                                     uiState = uiState,
                                     onBack = ::navigateBackSubPage,
-                                    onPlayTracks = viewModel::playTracks,
+                                    onSelectTrack = ::selectTrack,
+                                    onPlayAll = { viewModel.playTracks(it) },
                                     onEnqueueNext = viewModel::enqueueNext,
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     onAddToPlaylist = { trackToAddToPlaylist = it },
@@ -533,13 +482,6 @@ private fun XingXianApp(
                             notificationsEnabled = notificationsEnabled,
                             onBack = ::navigateBackSubPage,
                             onOpenRemoteServers = { openSubPage(SubPage.REMOTE_SERVERS, returnTo = SubPage.SETTINGS) },
-                            onOpenEqualizer = { showEqualizerSheet = true },
-                            onOpenSleepTimer = { showSleepTimerSheet = true },
-                            onOpenPlaybackSpeed = { showPlaybackSpeedSheet = true },
-                            onOpenCacheManagement = {
-                                viewModel.refreshCacheStats()
-                                showCacheSheet = true
-                            },
                             onScanLocal = {
                                 if (uiState.hasLocalPermission) {
                                     viewModel.scanLocalLibrary(showFeedback = true)
@@ -585,7 +527,8 @@ private fun XingXianApp(
                             album = album,
                             uiState = uiState,
                             onBack = { selectedAlbumKey = null },
-                            onPlayTracks = viewModel::playTracks,
+                            onSelectTrack = ::selectTrack,
+                            onPlayAll = { viewModel.playTracks(it) },
                             onEnqueueNext = viewModel::enqueueNext,
                             onToggleFavorite = viewModel::toggleFavorite,
                             onAddToPlaylist = { trackToAddToPlaylist = it },
@@ -596,6 +539,9 @@ private fun XingXianApp(
             }
         }
 
+        BackHandler(enabled = showNowPlaying || selectedAlbum != null) {
+            if (showNowPlaying) showNowPlaying = false else selectedAlbumKey = null
+        }
         // Full-Screen Now Playing Overlay
         AnimatedVisibility(
             visible = showNowPlaying && uiState.currentTrack != null,
@@ -613,6 +559,7 @@ private fun XingXianApp(
                 onToggleFavorite = viewModel::toggleFavorite,
                 onAddToPlaylist = { trackToAddToPlaylist = it },
                 onOpenQueue = { showQueueSheet = true },
+                onQualityChange = viewModel::setPlaybackQuality,
                 onOpenEqualizer = { showEqualizerSheet = true },
                 onOpenSleepTimer = { showSleepTimerSheet = true },
                 onOpenPlaybackSpeed = { showPlaybackSpeedSheet = true },
@@ -648,8 +595,8 @@ private fun XingXianApp(
             activeToastText?.let { msg ->
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = Color(0xF2171A1E),
-                    border = BorderStroke(0.9.dp, VinylColors.AcidLime.copy(alpha = 0.65f)),
+                    color = VinylColors.Panel,
+                    border = BorderStroke(0.9.dp, VinylColors.Accent.copy(alpha = 0.65f)),
                     shadowElevation = 14.dp,
                     modifier = Modifier.clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -659,7 +606,7 @@ private fun XingXianApp(
                     Text(
                         text = msg,
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                        color = VinylColors.MistText,
+                        color = VinylColors.Ink,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp)
@@ -673,10 +620,16 @@ private fun XingXianApp(
         QueueBottomSheet(
             uiState = uiState,
             onDismiss = { showQueueSheet = false },
-            onPlayIndex = viewModel::playQueueIndex,
+            onPlayIndex = { index ->
+                if (index == uiState.queueState.currentIndex) {
+                    uiState.currentTrack?.let { viewModel.resumeIfCurrent(it) }
+                    showQueueSheet = false
+                } else {
+                    viewModel.playQueueIndex(index)
+                }
+            },
             onMoveTrack = viewModel::moveQueueTrack,
-            onRemoveAt = viewModel::removeQueueTrackAt,
-            onCycleMode = viewModel::cyclePlaybackMode
+            onRemoveAt = viewModel::removeQueueTrackAt
         )
     }
 
@@ -709,14 +662,6 @@ private fun XingXianApp(
         )
     }
 
-    if (showCacheSheet) {
-        CacheManagementBottomSheet(
-            uiState = uiState,
-            onDismiss = { showCacheSheet = false },
-            onClearCaches = viewModel::clearAllCaches
-        )
-    }
-
     if (showImportDialog) {
         ImportPlaylistDialog(
             onDismiss = { showImportDialog = false },
@@ -728,7 +673,7 @@ private fun XingXianApp(
     }
 
     trackToAddToPlaylist?.let { target ->
-        AddToPlaylistDialog(
+        AddToPlaylistSheet(
             track = target,
             playlists = uiState.playlists,
             onDismiss = { trackToAddToPlaylist = null },
@@ -746,6 +691,16 @@ private fun XingXianApp(
             onSelectMinDuration = viewModel::updateLocalMinDuration,
             onToggleFolder = viewModel::toggleExcludedFolder
         )
+    }
+
+    // Also handle failures that occur after collapsing the player or advancing in the queue.
+    uiState.originalOffer?.let { offer ->
+        uiState.currentTrack?.let { track ->
+            OriginalQualityDialog(
+                track, offer, viewModel::playOriginalOnce, viewModel::dismissOriginal,
+                onUnmeteredWifi = uiState.isOnWifi
+            )
+        }
     }
 }
 

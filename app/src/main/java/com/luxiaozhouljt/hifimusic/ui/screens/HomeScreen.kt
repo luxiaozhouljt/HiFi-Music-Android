@@ -1,75 +1,90 @@
 package com.luxiaozhouljt.hifimusic.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.luxiaozhouljt.hifimusic.core.library.TrackLibraryEngine
 import com.luxiaozhouljt.hifimusic.core.model.AlbumGroup
 import com.luxiaozhouljt.hifimusic.core.model.Track
-import com.luxiaozhouljt.hifimusic.ui.components.ArtistCircleCard
 import com.luxiaozhouljt.hifimusic.ui.components.CoverArtwork
-import com.luxiaozhouljt.hifimusic.ui.components.KipAmbientBackdrop
-import com.luxiaozhouljt.hifimusic.ui.components.KipCircularIconButton
+import com.luxiaozhouljt.hifimusic.ui.components.HeadphoneStar
 import com.luxiaozhouljt.hifimusic.ui.components.TrackRowItem
-import com.luxiaozhouljt.hifimusic.ui.components.VinylAlbumSleeveCard
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
 import com.luxiaozhouljt.hifimusic.viewmodel.MusicUiState
+import java.time.LocalTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val SearchQuickTags = listOf("Hi-Res", "FLAC", "WAV", "320kbps", "MP3", "Navidrome", "WebDAV")
 
@@ -77,586 +92,457 @@ private val SearchQuickTags = listOf("Hi-Res", "FLAC", "WAV", "320kbps", "MP3", 
 fun HomeScreen(
     uiState: MusicUiState,
     onQueryChange: (String) -> Unit,
-    onPlayTracks: (List<Track>, Int) -> Unit,
+    onSelectTrack: (List<Track>, Int) -> Unit,
     onEnqueueNext: (Track) -> Unit,
     onToggleFavorite: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     onCacheTracksOffline: (String, List<Track>) -> Unit,
-    onShuffleRadio: () -> Unit,
     onOpenAlbum: (AlbumGroup) -> Unit,
-    onOpenFavorites: () -> Unit,
-    onOpenAllAlbums: () -> Unit,
-    onOpenAllSongs: () -> Unit,
-    onOpenAllArtists: () -> Unit,
+    onOpenRecents: () -> Unit,
     onGoScanLocal: () -> Unit,
     onGoRemoteServers: () -> Unit
 ) {
     var searchActive by rememberSaveable { mutableStateOf(false) }
     val showingSearch = searchActive || uiState.searchQuery.isNotBlank()
-    val searchFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
 
-    BackHandler(enabled = showingSearch) {
+    fun closeSearch() {
+        focusManager.clearFocus()
         searchActive = false
         onQueryChange("")
-        focusManager.clearFocus()
     }
 
-    LaunchedEffect(searchActive) {
-        if (searchActive) {
-            runCatching { searchFocusRequester.requestFocus() }
-        }
-    }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        KipAmbientBackdrop(modifier = Modifier.fillMaxSize(), glowStrength = 0.44f)
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-        ) {
-            // Exact KIP Home Header: Acid-Lime Brand Wordmark + 3 Outlined Circular Buttons
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 14.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "星弦",
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = 27.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.6).sp
-                    ),
-                    color = VinylColors.AcidLime,
-                    modifier = Modifier.weight(1f)
-                )
-
-                if (showingSearch) {
-                    Text(
-                        text = "取消",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                        color = VinylColors.AcidLime,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                searchActive = false
-                                onQueryChange("")
-                                focusManager.clearFocus()
-                            }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                    )
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KipCircularIconButton(
-                            icon = Icons.Rounded.FavoriteBorder,
-                            contentDescription = "我喜欢的",
-                            onClick = onOpenFavorites
-                        )
-                        KipCircularIconButton(
-                            icon = Icons.Rounded.Search,
-                            contentDescription = "搜索",
-                            onClick = { searchActive = true }
-                        )
-                        KipCircularIconButton(
-                            icon = Icons.Rounded.Shuffle,
-                            contentDescription = "随机漫游",
-                            onClick = onShuffleRadio
-                        )
-                    }
-                }
-            }
-
-            // Inline Search Mode (opened cleanly via the circular search button)
+    BackHandler(enabled = showingSearch) { closeSearch() }
+    MainTabPage(
+        title = "发现",
+        action = {
             if (showingSearch) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = VinylColors.SlateCard,
-                    border = BorderStroke(1.dp, VinylColors.AcidLime.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp)
-                        .height(46.dp)
-                        .clickable { runCatching { searchFocusRequester.requestFocus() } }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "搜索",
-                            tint = VinylColors.AcidLime,
-                            modifier = Modifier.size(19.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Box(
-                            modifier = Modifier.weight(1f),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            if (uiState.searchQuery.isEmpty()) {
-                                Text(
-                                    text = "搜索歌曲、歌手、专辑或格式",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = VinylColors.DimText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            BasicTextField(
-                                value = uiState.searchQuery,
-                                onValueChange = { onQueryChange(it) },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyLarge.copy(color = VinylColors.MistText),
-                                cursorBrush = SolidColor(VinylColors.AcidLime),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(searchFocusRequester)
-                            )
-                        }
-                        if (uiState.searchQuery.isNotEmpty()) {
-                            IconButton(
-                                onClick = { onQueryChange("") },
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "清除",
-                                    tint = VinylColors.MutedSlateText,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (uiState.isSearching) {
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp)
-                            .height(1.5.dp),
-                        color = VinylColors.AcidLime,
-                        trackColor = Color.Transparent
-                    )
-                }
-
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(SearchQuickTags, key = { "sq_$it" }) { tag ->
-                        val selected = uiState.searchQuery.equals(tag, ignoreCase = true)
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (selected) Color.White else VinylColors.SlateCard,
-                            border = if (selected) null else BorderStroke(0.8.dp, VinylColors.HairlineBorder),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .clickable { onQueryChange(if (selected) "" else tag) }
-                        ) {
-                            Text(
-                                text = tag,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                                ),
-                                color = if (selected) VinylColors.OnAcidLime else VinylColors.MutedSlateText,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
-                }
-
-                val results = uiState.searchResults
-                if (results.isEmpty() && !uiState.isSearching) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (uiState.allTracks.isEmpty()) "暂无曲目" else "未找到匹配曲目",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = VinylColors.DimText
-                        )
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                    ) {
-                        itemsIndexed(
-                            items = results,
-                            key = { idx, track -> "dsearch_${track.stableKey}_$idx" }
-                        ) { idx, track ->
-                            TrackRowItem(
-                                track = track,
-                                isCurrentTrack = uiState.currentTrack?.stableKey == track.stableKey,
-                                isPlaying = uiState.isPlaying,
-                                isFavorite = track.stableKey in uiState.favoriteKeys,
-                                isCachedOffline = track.stableKey in uiState.cachedTrackKeys,
-                                onClick = { onPlayTracks(results, idx) },
-                                onEnqueueNext = { onEnqueueNext(track) },
-                                onToggleFavorite = { onToggleFavorite(track) },
-                                onAddToPlaylist = { onAddToPlaylist(track) },
-                                onCacheOffline = { onCacheTracksOffline(track.title, listOf(track)) }
-                            )
-                        }
-                    }
-                }
-                return
-            }
-
-            // Empty Discover State
-            if (uiState.allTracks.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            modifier = Modifier
-                                .size(76.dp)
-                                .clip(CircleShape)
-                                .background(VinylColors.SlateCard)
-                                .border(1.dp, VinylColors.HairlineBorder, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Album,
-                                contentDescription = null,
-                                tint = VinylColors.AcidLime,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(18.dp))
-                        Text(
-                            text = "暂无曲目",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = VinylColors.MistText
-                        )
-                        Spacer(modifier = Modifier.height(22.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Button(
-                                onClick = onGoScanLocal,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = VinylColors.AcidLime,
-                                    contentColor = VinylColors.OnAcidLime
-                                ),
-                                shape = RoundedCornerShape(999.dp),
-                                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 0.dp),
-                                modifier = Modifier.height(44.dp)
-                            ) {
-                                Text("扫描本地", fontWeight = FontWeight.Bold)
-                            }
-                            Button(
-                                onClick = onGoRemoteServers,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = VinylColors.ElevatedCard,
-                                    contentColor = VinylColors.MistText
-                                ),
-                                shape = RoundedCornerShape(999.dp),
-                                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 0.dp),
-                                modifier = Modifier.height(44.dp)
-                            ) {
-                                Text("远程曲库", fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                }
-                return
-            }
-
-            // Populated Exact KIP Discover Feed
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 6.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(26.dp)
-            ) {
-                // Section 1: Featured Albums (exact KIP "Featured Sets" horizontal peeking carousel)
-                if (uiState.albums.isNotEmpty()) {
-                    item(key = "kip_featured_sets") {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            KipSectionHeader(
-                                title = "精选专辑",
-                                actionLabel = "更多",
-                                onAction = onOpenAllAlbums
-                            )
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 20.dp),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                items(
-                                    items = uiState.albums.take(12),
-                                    key = { "feat_alb_${it.key}" }
-                                ) { album ->
-                                    KipFeaturedAlbumCard(
-                                        album = album,
-                                        onClick = { onOpenAlbum(album) },
-                                        onQuickPlay = { onPlayTracks(album.tracks, 0) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Section 2: Recent or Newest Tracks (exact KIP "Newest Tracks" horizontal square carousel)
-                val shelfTracks = if (uiState.recentTracks.isNotEmpty()) uiState.recentTracks else uiState.allTracks.take(15)
-                val shelfTitle = if (uiState.recentTracks.isNotEmpty()) "最近聆听" else "曲库单曲"
-                if (shelfTracks.isNotEmpty()) {
-                    item(key = "kip_newest_tracks") {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            KipSectionHeader(
-                                title = shelfTitle,
-                                actionLabel = "更多",
-                                onAction = onOpenAllSongs
-                            )
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 20.dp),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                itemsIndexed(
-                                    items = shelfTracks,
-                                    key = { idx, t -> "kip_trk_${t.stableKey}_$idx" }
-                                ) { idx, track ->
-                                    KipSquareTrackCard(
-                                        track = track,
-                                        onClick = { onPlayTracks(shelfTracks, idx) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Section 3: Explore Artists (exact KIP square portrait cards)
-                if (uiState.artists.isNotEmpty()) {
-                    item(key = "kip_artists_row") {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            KipSectionHeader(
-                                title = "常听歌手",
-                                actionLabel = "更多",
-                                onAction = onOpenAllArtists
-                            )
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 20.dp),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                items(
-                                    items = uiState.artists.take(10),
-                                    key = { "kip_art_${it.key}" }
-                                ) { artist ->
-                                    Box(modifier = Modifier.width(126.dp)) {
-                                        ArtistCircleCard(
-                                            artist = artist,
-                                            onClick = { onPlayTracks(artist.tracks, 0) }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Section 4: 2-Column Editorial Album Wall
-                if (uiState.albums.size > 4) {
-                    item(key = "kip_wall_hdr") {
-                        KipSectionHeader(
-                            title = "探索更多",
-                            actionLabel = "全部",
-                            onAction = onOpenAllAlbums
-                        )
-                    }
-
-                    val wallPairs = uiState.albums.drop(4).take(16).chunked(2)
-                    items(items = wallPairs, key = { pair -> "kwall_${pair.first().key}" }) { pair ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            VinylAlbumSleeveCard(
-                                album = pair[0],
-                                onClick = { onOpenAlbum(pair[0]) },
-                                onQuickPlay = { onPlayTracks(pair[0].tracks, 0) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (pair.size > 1) {
-                                VinylAlbumSleeveCard(
-                                    album = pair[1],
-                                    onClick = { onOpenAlbum(pair[1]) },
-                                    onQuickPlay = { onPlayTracks(pair[1].tracks, 0) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            } else {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
+                TextButton(onClick = { closeSearch() }) { Text("取消") }
+            } else {
+                IconButton(onClick = { searchActive = true }, modifier = Modifier.background(VinylColors.Panel, CircleShape)) {
+                    Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = VinylColors.Ink)
                 }
             }
+        }
+    ) {
+        when {
+            showingSearch -> SearchLibrary(
+                uiState, onQueryChange, onSelectTrack, onEnqueueNext, onToggleFavorite,
+                onAddToPlaylist, onCacheTracksOffline
+            )
+            uiState.allTracks.isEmpty() -> EmptyLibrary(
+                scanning = uiState.isScanningLocal,
+                syncing = uiState.syncingServerIds.isNotEmpty(),
+                onGoScanLocal = onGoScanLocal,
+                onGoRemoteServers = onGoRemoteServers
+            )
+            else -> DiscoveryFeed(uiState, onOpenAlbum, onOpenRecents, onSelectTrack)
         }
     }
 }
 
 @Composable
-private fun KipSectionHeader(
+internal fun MainTabPage(
     title: String,
-    actionLabel: String,
-    onAction: () -> Unit
+    action: @Composable () -> Unit,
+    content: @Composable () -> Unit
 ) {
-    Row(
+    Column(
         modifier = Modifier
+            .fillMaxSize()
+            .background(VinylColors.Background)
+            .statusBarsPadding()
+            .displayCutoutPadding()
+            .wrapContentWidth(Alignment.CenterHorizontally)
+            .widthIn(max = 640.dp)
             .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+    ) {
+        MainTabHeader(title, action)
+        content()
+    }
+}
+
+@Composable
+private fun MainTabHeader(title: String, action: @Composable () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
-            color = VinylColors.MistText,
-            modifier = Modifier.weight(1f)
+            style = MaterialTheme.typography.headlineMedium,
+            color = VinylColors.Ink,
+            modifier = Modifier.weight(1f).padding(start = 4.dp).semantics { heading() }
         )
-        Text(
-            text = actionLabel,
-            style = MaterialTheme.typography.bodyMedium,
-            color = VinylColors.MutedSlateText,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onAction)
-                .padding(horizontal = 6.dp, vertical = 4.dp)
-        )
+        action()
     }
 }
 
 @Composable
-private fun KipFeaturedAlbumCard(
-    album: AlbumGroup,
-    onClick: () -> Unit,
-    onQuickPlay: () -> Unit
+private fun SearchLibrary(
+    uiState: MusicUiState,
+    onQueryChange: (String) -> Unit,
+    onSelectTrack: (List<Track>, Int) -> Unit,
+    onEnqueueNext: (Track) -> Unit,
+    onToggleFavorite: (Track) -> Unit,
+    onAddToPlaylist: (Track) -> Unit,
+    onCacheTracksOffline: (String, List<Track>) -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .width(196.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(196.dp)
-                .shadow(14.dp, RoundedCornerShape(18.dp))
-                .clip(RoundedCornerShape(18.dp))
-                .border(0.8.dp, VinylColors.HairlineBorder, RoundedCornerShape(18.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            CoverArtwork(
-                artworkUri = album.artworkUri,
-                contentDescription = album.name,
-                size = 196.dp,
-                cornerRadius = 18.dp
-            )
-            // Signature KIP centered solid WHITE circular Play button
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .shadow(10.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.95f))
-                    .clickable(onClick = onQuickPlay),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = "播放专辑",
-                    tint = VinylColors.ObsidianBg,
-                    modifier = Modifier.size(26.dp)
-                )
+    val requester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { requester.requestFocus() }
+
+    OutlinedTextField(
+        value = uiState.searchQuery,
+        onValueChange = onQueryChange,
+        singleLine = true,
+        shape = RoundedCornerShape(22.dp),
+        placeholder = {
+            Text("搜索歌曲、歌手、专辑或格式", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+        trailingIcon = {
+            if (uiState.searchQuery.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(Icons.Rounded.Close, contentDescription = "清除搜索")
+                }
             }
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .focusRequester(requester)
+    )
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(SearchQuickTags, key = { it }) { tag ->
+            val selected = uiState.searchQuery.equals(tag, ignoreCase = true)
+            FilterChip(
+                selected = selected,
+                onClick = { onQueryChange(if (selected) "" else tag) },
+                shape = CircleShape,
+                label = { Text(tag) }
+            )
         }
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = album.artist,
-            style = MaterialTheme.typography.labelMedium,
-            color = VinylColors.MutedSlateText,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = album.name,
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-            color = VinylColors.MistText,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
+    }
+    val results = uiState.searchResults
+    if (uiState.isSearching) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (results.isEmpty() && !uiState.isSearching) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                text = if (uiState.allTracks.isEmpty()) "暂无曲目" else "未找到匹配曲目",
+                color = VinylColors.SecondaryInk
+            )
+        }
+        return
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+    ) {
+        itemsIndexed(results, key = { index, track -> "search_${track.stableKey}_$index" }) { index, track ->
+            TrackRowItem(
+                track = track,
+                isCurrentTrack = uiState.currentTrack?.stableKey == track.stableKey,
+                isPlaying = uiState.isPlaying,
+                isFavorite = track.stableKey in uiState.favoriteKeys,
+                isCachedOffline = track.stableKey in uiState.cachedTrackKeys,
+                onClick = { onSelectTrack(results, index) },
+                onEnqueueNext = { onEnqueueNext(track) },
+                onToggleFavorite = { onToggleFavorite(track) },
+                onAddToPlaylist = { onAddToPlaylist(track) },
+                onCacheOffline = { onCacheTracksOffline(track.title, listOf(track)) }
+            )
+        }
     }
 }
 
 @Composable
-private fun KipSquareTrackCard(
-    track: Track,
-    onClick: () -> Unit
+private fun EmptyLibrary(
+    scanning: Boolean,
+    syncing: Boolean,
+    onGoScanLocal: () -> Unit,
+    onGoRemoteServers: () -> Unit
 ) {
     Column(
-        modifier = Modifier
-            .width(156.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(156.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .border(0.8.dp, VinylColors.HairlineBorder, RoundedCornerShape(16.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            CoverArtwork(
-                artworkUri = track.artworkUri,
-                contentDescription = track.title,
-                size = 156.dp,
-                cornerRadius = 16.dp
-            )
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .shadow(8.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.94f)),
-                contentAlignment = Alignment.Center
+        HeadphoneStar(Modifier.size(132.dp).rotate(-9f))
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = when {
+                scanning -> "正在扫描本机音乐"
+                syncing -> "正在同步远程曲库"
+                else -> "曲库里还没有音乐"
+            },
+            style = MaterialTheme.typography.titleLarge,
+            fontFamily = FontFamily.Serif,
+            color = VinylColors.Ink
+        )
+        Spacer(Modifier.height(20.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = onGoScanLocal, enabled = !scanning) { Text("扫描本机") }
+            OutlinedButton(onClick = onGoRemoteServers) { Text("远程曲库") }
+        }
+    }
+}
+
+@Composable
+private fun DiscoveryFeed(
+    uiState: MusicUiState,
+    onOpenAlbum: (AlbumGroup) -> Unit,
+    onOpenRecents: () -> Unit,
+    onSelectTrack: (List<Track>, Int) -> Unit
+) {
+    // Resolving a local track key can hash its URI. Keep library indexing off the playback UI.
+    val library = uiState.allTracks
+    val lookup by produceState<Map<String, Track>>(emptyMap(), library) {
+        value = withContext(Dispatchers.Default) { library.associateBy { it.stableKey } }
+    }
+    val recents = remember(lookup, uiState.recentTrackKeys) {
+        uiState.recentTrackKeys.mapNotNull { lookup[it] }
+    }
+    val albums = remember(uiState.albums) { uiState.albums.take(12) }
+    val scope = rememberCoroutineScope()
+    val recentKeys = uiState.recentTrackKeys
+    val hour = LocalTime.now().hour
+    val greeting = when (hour) {
+        in 5..10 -> "早上好"
+        in 11..13 -> "中午好"
+        in 14..17 -> "下午好"
+        else -> "晚上好"
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        item(key = "featured") {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 22.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = "播放",
-                    tint = VinylColors.ObsidianBg,
-                    modifier = Modifier.size(22.dp)
+                Text(
+                    "$greeting，今天", style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1, color = VinylColors.Ink
+                )
+                Text(
+                    "想听什么？", style = MaterialTheme.typography.titleLarge, color = VinylColors.TileInk,
+                    modifier = Modifier.rotate(-3f)
+                        .background(Brush.horizontalGradient(listOf(Color(0xFFFFBD75), VinylColors.Rose)), RoundedCornerShape(9.dp))
+                        .padding(start = 6.dp, end = 2.dp, top = 2.dp, bottom = 2.dp)
+                )
+            }
+            DiscoveryCards(albums, onOpenAlbum) {
+                scope.launch {
+                    val mix = withContext(Dispatchers.Default) {
+                        TrackLibraryEngine.discoveryMix(library, recentKeys)
+                    }
+                    if (mix.isNotEmpty()) onSelectTrack(mix, 0)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        item(key = "recent_header") {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "最近播放",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontFamily = FontFamily.Serif,
+                    color = VinylColors.Ink
+                )
+                if (recents.isNotEmpty()) {
+                    TextButton(onClick = onOpenRecents, contentPadding = PaddingValues(horizontal = 2.dp)) {
+                        Text("全部", style = MaterialTheme.typography.bodyMedium, color = VinylColors.SecondaryInk)
+                        Icon(
+                            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = VinylColors.SecondaryInk,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                }
+            }
+        }
+        if (recents.isEmpty()) {
+            item {
+                Text(
+                    "播放过的歌曲会出现在这里。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = VinylColors.SecondaryInk
                 )
             }
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = track.artist,
-            style = MaterialTheme.typography.labelMedium,
-            color = VinylColors.MutedSlateText,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = track.title,
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-            color = VinylColors.MistText,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        itemsIndexed(recents.take(5), key = { index, track -> "recent_${index}_${track.stableKey}" }) { index, track ->
+            RecentTrack(track, track.stableKey == uiState.currentTrack?.stableKey) {
+                onSelectTrack(recents, index)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscoveryCards(albums: List<AlbumGroup>, onOpen: (AlbumGroup) -> Unit, onMix: () -> Unit) {
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth < 280.dp || fontScale > 1.25f
+        if (compact || albums.isEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                MixCard(Modifier.fillMaxWidth().height(236.dp), onMix)
+                if (albums.isNotEmpty()) {
+                    AlbumPages(albums, Modifier.fillMaxWidth().height(262.dp * fontScale), onOpen)
+                }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().height((maxWidth * 0.69f).coerceIn(218.dp, 252.dp) * fontScale.coerceAtLeast(1f)),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MixCard(Modifier.weight(0.45f).fillMaxHeight(), onMix)
+                AlbumPages(albums, Modifier.weight(0.55f).fillMaxHeight(), onOpen)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MixCard(modifier: Modifier, onMix: () -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(26.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFFE6CAFF), Color(0xFFC38FF0), VinylColors.Purple)))
+            .clickable(role = Role.Button, onClickLabel = "随机播放", onClick = onMix)
+            .padding(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("随心听", style = MaterialTheme.typography.titleLarge, color = VinylColors.TileInk)
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            HeadphoneStar(Modifier.size(144.dp).rotate(-10f))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            SoundBars()
+            Box(Modifier.size(44.dp).background(VinylColors.Background, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(26.dp), tint = Color.White)
+            }
+            SoundBars()
+        }
+    }
+}
+
+@Composable
+private fun SoundBars() {
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (h in listOf(7, 14, 23, 12, 6)) {
+            Spacer(Modifier.size(2.5.dp, h.dp).background(Color.White.copy(alpha = 0.78f), CircleShape))
+        }
+    }
+}
+
+@Composable
+private fun AlbumPages(albums: List<AlbumGroup>, modifier: Modifier, onOpen: (AlbumGroup) -> Unit) {
+    val pages = remember(albums) { albums.chunked(2) }
+    val pager = rememberPagerState(pageCount = { pages.size })
+    Column(modifier) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 5.dp, end = 4.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                "精选专辑", style = MaterialTheme.typography.titleMedium, color = VinylColors.Ink,
+                maxLines = 1, modifier = Modifier.weight(1f)
+            )
+            if (pages.size > 1) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    repeat(pages.size) { i ->
+                        val selected = i == pager.currentPage
+                        Spacer(Modifier.size(if (selected) 11.dp else 4.dp, 4.dp)
+                            .background(if (selected) VinylColors.Accent else VinylColors.SurfaceHighlight, CircleShape))
+                    }
+                }
+            }
+        }
+        HorizontalPager(
+            state = pager, pageSpacing = 10.dp, key = { pages[it].first().key },
+            modifier = Modifier.fillMaxWidth().weight(1f)
+        ) { page ->
+            val group = pages[page]
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                group.forEachIndexed { i, album ->
+                    val colors = if (i == 0) listOf(Color(0xFFD1EAFF), Color(0xFF89BCFF))
+                    else listOf(Color(0xFFFFD8E8), VinylColors.Rose)
+                    BoxWithConstraints(
+                        Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(22.dp))
+                            .background(Brush.linearGradient(colors))
+                            .clickable(role = Role.Button, onClickLabel = "查看专辑") { onOpen(album) }
+                    ) {
+                        val single = group.size == 1
+                        val edge = if (single) minOf(maxWidth * 0.61f, maxHeight * 0.56f)
+                        else minOf(maxWidth * 0.36f, maxHeight * 0.71f)
+                        CoverArtwork(
+                            album.artworkUri, null, edge, cornerRadius = 12.dp,
+                            modifier = Modifier.align(if (single) Alignment.TopCenter else Alignment.CenterEnd)
+                                .offset(x = if (single) 0.dp else 6.dp, y = if (single) 14.dp else 2.dp)
+                                .rotate(if (i == 0) 9f else -9f)
+                                .background(Color.White, RoundedCornerShape(15.dp)).padding(3.dp)
+                        )
+                        Column(
+                            Modifier.align(if (single) Alignment.BottomCenter else Alignment.CenterStart)
+                                .padding(start = 12.dp, end = if (single) 12.dp else edge + 9.dp, bottom = if (single) 14.dp else 0.dp),
+                            horizontalAlignment = if (single) Alignment.CenterHorizontally else Alignment.Start
+                        ) {
+                            Text(album.name, style = MaterialTheme.typography.titleMedium, color = VinylColors.TileInk,
+                                fontWeight = FontWeight.Bold, maxLines = if (single) 1 else 2, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(4.dp))
+                            Text(album.artist, style = MaterialTheme.typography.bodyMedium, color = VinylColors.TileInk,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentTrack(track: Track, isCurrent: Boolean, onPlay: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(20.dp)).background(VinylColors.Tile)
+            .clickable(role = Role.Button, onClick = onPlay).heightIn(min = 66.dp)
+            .padding(start = 11.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CoverArtwork(track.artworkUri, contentDescription = null, size = 46.dp, cornerRadius = 23.dp)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(
+                text = track.title,
+                color = if (isCurrent) VinylColors.TileAccent else VinylColors.TileInk,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = track.artist, style = MaterialTheme.typography.bodyMedium, color = VinylColors.TileSecondary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (isCurrent) {
+            Text("当前歌曲", style = MaterialTheme.typography.labelMedium, color = VinylColors.TileAccent,
+                modifier = Modifier.background(Color(0xFFF1E3FF), CircleShape).padding(horizontal = 9.dp, vertical = 4.dp))
+        } else {
+            Text(
+                text = if (track.durationMs > 0) Track.formatDuration(track.durationMs).removePrefix("0") else "–:––",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VinylColors.TileSecondary
+            )
+        }
     }
 }

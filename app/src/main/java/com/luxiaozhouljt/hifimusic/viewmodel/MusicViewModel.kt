@@ -2,7 +2,11 @@ package com.luxiaozhouljt.hifimusic.viewmodel
 
 import android.app.Application
 import android.content.ComponentName
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Bundle
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
@@ -19,6 +23,7 @@ import com.luxiaozhouljt.hifimusic.core.library.TrackLibraryEngine
 import com.luxiaozhouljt.hifimusic.core.lyrics.LrcParser
 import com.luxiaozhouljt.hifimusic.core.model.AlbumGroup
 import com.luxiaozhouljt.hifimusic.core.model.ArtistGroup
+import com.luxiaozhouljt.hifimusic.core.model.CellularBitratePolicy
 import com.luxiaozhouljt.hifimusic.core.model.ParsedLyrics
 import com.luxiaozhouljt.hifimusic.core.model.PlaybackMode
 import com.luxiaozhouljt.hifimusic.core.model.QueueState
@@ -39,10 +44,13 @@ import com.luxiaozhouljt.hifimusic.player.CacheStats
 import com.luxiaozhouljt.hifimusic.player.EqualizerUiState
 import com.luxiaozhouljt.hifimusic.player.HardwareEqualizerManager
 import com.luxiaozhouljt.hifimusic.player.LiveDecodedAudioMeta
+import com.luxiaozhouljt.hifimusic.player.ONLINE_TRANSCODE
 import com.luxiaozhouljt.hifimusic.player.OfflineCacheNotificationHelper
+import com.luxiaozhouljt.hifimusic.player.OriginalQualityOffer
 import com.luxiaozhouljt.hifimusic.player.PlaybackServiceBridge
 import com.luxiaozhouljt.hifimusic.player.SleepTimerMode
 import com.luxiaozhouljt.hifimusic.player.SleepTimerState
+import com.luxiaozhouljt.hifimusic.player.StreamRecoveryState
 import com.luxiaozhouljt.hifimusic.player.VinylPlaybackService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -78,6 +86,7 @@ data class OfflinePreCacheProgress(
     val completed: Int = 0,
     val total: Int = 0,
     val currentTrackTitle: String = "",
+    val currentTrackKey: String? = null,
     val currentTrackArtist: String = "",
     val currentTrackPercent: Int = 0,
     val overallPercent: Int = 0,
@@ -114,6 +123,7 @@ data class MusicUiState(
     val durationMs: Long = 0L,
     val playbackSpeed: Float = 1.0f,
     val playbackError: PlaybackErrorUi? = null,
+    val recovery: StreamRecoveryState = StreamRecoveryState(),
     val networkBytesPerSec: Long = 0L,
     val liveDecodedMeta: LiveDecodedAudioMeta = LiveDecodedAudioMeta(),
 
@@ -138,6 +148,16 @@ data class MusicUiState(
     val bannerMessage: String? = null
 ) {
     val currentTrack: Track? get() = queueState.currentTrack
+    private val currentServer: RemoteServerConfig?
+        get() = remoteServers.firstOrNull { it.id == currentTrack?.remoteServerId }
+    val usingOriginalOnce: Boolean
+        get() = recovery.playingOriginalKey != null && recovery.playingOriginalKey == currentTrack?.stableKey
+    val playbackQualityKbps: Int? get() = if (usingOriginalOnce) 0 else currentServer?.playbackOverride?.bitrateKbps
+    val originalOffer: OriginalQualityOffer? get() = recovery.offer?.takeIf {
+        it.trackKey == currentTrack?.stableKey && it.trackKey !in cachedTrackKeys && currentServer != null
+    }
+    val wifiQualityKbps: Int get() = currentServer?.wifiPolicy?.bitrateKbps ?: 0
+    val cellularQualityKbps: Int get() = currentServer?.cellularPolicy?.bitrateKbps ?: 192
 
     val favoriteTracks: List<Track>
         get() = allTracks.filter { it.stableKey in favoriteKeys }
@@ -171,6 +191,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var persistedCache = PersistedAppState()
     private var isInternalMediaSync = false
     private var lastSavedPosMs = 0L
+    private var queueOnWifi: Boolean? = null
+    private val connectivity = app.getSystemService(ConnectivityManager::class.java)
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+            viewModelScope.launch {
+                if (connectivity?.activeNetwork == network) refreshQueuedQuality()
+            }
+        }
+    }
 
     private val _uiState = MutableStateFlow(
         MusicUiState(
@@ -182,10 +211,41 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         observeServiceBridges()
+        connectivity?.registerDefaultNetworkCallback(networkCallback)
         initializeAppAndPlayer()
     }
 
+    // Queue URLs are generated in advance. Don't keep using Wi-Fi URLs when the phone
+    // switches to mobile data, or disturb local playback and a user-approved original.
+    private fun refreshQueuedQuality() {
+        val controller = mediaController ?: return
+        val wifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
+        val oldWifi = queueOnWifi ?: return
+        if (wifi == oldWifi) return
+        queueOnWifi = wifi
+        _uiState.update { it.copy(isOnWifi = wifi) }
+        val state = _uiState.value
+        val track = state.currentTrack ?: return
+        val changed = state.remoteServers.filter { it.streamPolicy(oldWifi) != it.streamPolicy(wifi) }
+            .map { it.id }.toSet()
+        if (changed.isEmpty()) return
+        fun needsUpdate(t: Track) = t.sourceType == TrackSourceType.NAVIDROME_SUBSONIC &&
+            t.remoteServerId in changed && t.stableKey !in state.cachedTrackKeys
+        if (!state.usingOriginalOnce && state.playbackError == null && state.originalOffer == null &&
+            controller.playbackState != Player.STATE_ENDED && needsUpdate(track)
+        ) {
+            syncQueueToController(state.queueState, controller.currentPosition, controller.playWhenReady)
+        } else if (state.queueState.tracks.any { it.stableKey != track.stableKey && needsUpdate(it) }) {
+            updateControllerQueuePreservingCurrent(state.queueState, refreshUrls = true)
+        }
+    }
+
     private fun observeServiceBridges() {
+        viewModelScope.launch {
+            PlaybackServiceBridge.streamRecovery.state.collect { recovery ->
+                _uiState.update { it.copy(recovery = recovery) }
+            }
+        }
         viewModelScope.launch {
             HardwareEqualizerManager.state.collect { eq ->
                 _uiState.update { it.copy(equalizer = eq) }
@@ -369,7 +429,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 controller.setPlaybackParameters(PlaybackParameters(restoreSpeed))
             } else if (controller.mediaItemCount > 0) {
+                queueOnWifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
                 syncStateFromRunningController(controller)
+                controller.playerError?.let(controllerListener::onPlayerError)
             }
             startProgressTicker()
         }
@@ -536,16 +598,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun preCacheTracksOffline(label: String, tracks: List<Track>) {
         if (_uiState.value.preCacheProgress.active) {
-            _uiState.update { it.copy(bannerMessage = "正在离线缓存中，可在「我的 → 离线缓存」查看进度") }
+            _uiState.update { it.copy(bannerMessage = "可在「我的 → 离线与存储」查看进度") }
             return
         }
-        val remoteOnly = tracks.filter { it.isRemoteStream }
+        val remoteOnly = tracks.filter { it.isRemoteStream }.distinctBy { it.stableKey }
         if (remoteOnly.isEmpty()) {
             _uiState.update { it.copy(bannerMessage = "当前曲目为本地文件，无需缓存") }
             return
         }
         val targetKeys = remoteOnly.map { it.stableKey }.toSet()
         val cancelFlag = AtomicBoolean(false)
+        val previousJob = preCacheJob
         preCacheCancelFlag = cancelFlag
 
         preCacheJob = viewModelScope.launch {
@@ -561,6 +624,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         completed = 0,
                         total = remoteOnly.size,
                         currentTrackTitle = firstTrack.title,
+                        currentTrackKey = firstTrack.stableKey,
                         currentTrackArtist = firstTrack.artist,
                         currentTrackPercent = 0,
                         overallPercent = 0,
@@ -582,6 +646,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 totalBytes = 0L
             )
             try {
+                previousJob?.join()
                 val okCount = AudioCacheHolder.preCacheTracks(
                     context = app,
                     tracks = remoteOnly,
@@ -597,6 +662,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                                         completed = upd.completedTracks,
                                         total = upd.totalTracks,
                                         currentTrackTitle = upd.currentTrack.title,
+                                        currentTrackKey = upd.currentTrack.stableKey,
+                                        pendingTracks = remoteOnly.subList(upd.completedTracks, remoteOnly.size),
                                         currentTrackArtist = upd.currentTrack.artist,
                                         currentTrackPercent = upd.currentTrackPercent,
                                         overallPercent = upd.overallPercent,
@@ -628,12 +695,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                             _uiState.update { cur ->
                                 cur.copy(
                                     cachedTrackKeys = updatedCachedKeys,
-                                    cacheStats = stats,
-                                    preCacheProgress = cur.preCacheProgress.copy(
-                                        pendingTracks = cur.preCacheProgress.pendingTracks.filterNot {
-                                            it.stableKey == finishedTrack.stableKey
-                                        }
-                                    )
+                                    cacheStats = stats
                                 )
                             }
                         }
@@ -667,8 +729,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             } finally {
-                _uiState.update { it.copy(preCacheProgress = OfflinePreCacheProgress()) }
-                preCacheJob = null
+                if (preCacheCancelFlag === cancelFlag) {
+                    _uiState.update { it.copy(preCacheProgress = OfflinePreCacheProgress()) }
+                    preCacheJob = null
+                }
             }
         }
     }
@@ -707,6 +771,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     // ==================== Playback Controls ====================
 
+    /** A song row can be a shortcut to the current session, even from another list. */
+    fun resumeIfCurrent(track: Track): Boolean {
+        val state = _uiState.value
+        if (state.currentTrack?.stableKey != track.stableKey) return false
+        val controller = mediaController ?: return true
+        if (state.originalOffer != null || controller.isPlaying) return true
+        when {
+            state.playbackError != null -> retryCurrentTrack()
+            controller.playbackState == Player.STATE_ENDED -> {
+                controller.seekTo(0L)
+                controller.play()
+            }
+            !controller.playWhenReady -> togglePlayPause()
+            // A stream being prepared, buffered or waiting for audio focus will resume on its own.
+        }
+        return true
+    }
+
     fun playTracks(tracks: List<Track>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
         val newQueue = queueEngine.setQueue(
@@ -717,8 +799,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         applyQueueChange(newQueue, startPositionMs = 0L, playWhenReady = true)
     }
 
-    fun startShuffleRadio() {
-        val pool = _uiState.value.allTracks
+    fun startShuffleRadio(pool: List<Track>) {
         if (pool.isEmpty()) {
             _uiState.update { it.copy(bannerMessage = "暂无曲目，请先扫描本地或添加远程曲库") }
             return
@@ -865,6 +946,45 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (queue.isEmpty) return
         _uiState.update { it.copy(playbackError = null) }
         syncQueueToController(queue, startPositionMs = _uiState.value.positionMs, playWhenReady = true)
+    }
+
+    fun dismissOriginal(offer: OriginalQualityOffer) {
+        PlaybackServiceBridge.streamRecovery.dismiss(offer)
+    }
+
+    fun playOriginalOnce(offer: OriginalQualityOffer) {
+        if (_uiState.value.originalOffer !== offer) return
+        if (PlaybackServiceBridge.streamRecovery.accept(offer)) {
+            _uiState.update { it.copy(playbackError = null) }
+        }
+    }
+
+    /** Stream quality belongs to the playing server. Keep different libraries independent. */
+    fun setPlaybackQuality(overrideKbps: Int?, wifiKbps: Int, cellularKbps: Int) {
+        val state = _uiState.value
+        val track = state.currentTrack ?: return
+        if (track.sourceType != TrackSourceType.NAVIDROME_SUBSONIC || track.stableKey in state.cachedTrackKeys) return
+        val server = state.remoteServers.firstOrNull { it.id == track.remoteServerId } ?: return
+        fun policy(rate: Int) = CellularBitratePolicy.entries.find { it.bitrateKbps == rate }
+        val updated = server.copy(
+            playbackOverride = if (overrideKbps == null) null else policy(overrideKbps) ?: return,
+            wifiPolicy = policy(wifiKbps) ?: return,
+            wifiRawLossless = wifiKbps == 0,
+            cellularPolicy = policy(cellularKbps) ?: return
+        )
+        if (updated == server && !state.usingOriginalOnce && state.playbackError == null) return
+        val servers = state.remoteServers.map { if (it.id == updated.id) updated else it }
+        val wifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
+        _uiState.update { it.copy(remoteServers = servers, isOnWifi = wifi) }
+        viewModelScope.launch { mutateAndSaveLightState { it.copy(remoteServers = servers) } }
+        if (state.usingOriginalOnce || state.playbackError != null ||
+            server.streamPolicy(state.isOnWifi) != updated.streamPolicy(wifi)
+        ) {
+            mediaController?.let { controller ->
+                _uiState.update { it.copy(playbackError = null) }
+                syncQueueToController(state.queueState, controller.currentPosition, controller.playWhenReady || state.playbackError != null)
+            }
+        }
     }
 
     fun setPlaybackSpeed(speed: Float) {
@@ -1268,7 +1388,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun clearCoverCache() {
+        if (_uiState.value.isClearingCache) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isClearingCache = true) }
+            try {
+                val stats = AudioCacheHolder.clearCoverCache(app)
+                _uiState.update { it.copy(cacheStats = stats, bannerMessage = "已清理封面缓存，离线歌曲已保留") }
+            } finally {
+                _uiState.update { it.copy(isClearingCache = false) }
+            }
+        }
+    }
+
     fun clearAllCaches() {
+        if (_uiState.value.isClearingCache || _uiState.value.preCacheProgress.active) return
         viewModelScope.launch {
             _uiState.update { it.copy(isClearingCache = true) }
             try {
@@ -1303,7 +1437,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         newLocalTracks: List<Track> = _uiState.value.localTracks,
         newRemoteTracks: List<Track> = _uiState.value.remoteTracks,
         newPlaylists: List<UserPlaylist> = _uiState.value.playlists,
-        newServers: List<RemoteServerConfig> = _uiState.value.remoteServers,
+        newServers: List<RemoteServerConfig>? = null,
         newDiscoveredFolders: List<String> = _uiState.value.allDiscoveredFolders,
         newHasPermission: Boolean = _uiState.value.hasLocalPermission,
         message: String? = null
@@ -1329,7 +1463,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 albums = albums,
                 artists = artists,
                 playlists = newPlaylists,
-                remoteServers = newServers,
+                // A quality change may have arrived while the cache was being scanned.
+                remoteServers = newServers ?: cur.remoteServers,
                 allDiscoveredFolders = newDiscoveredFolders,
                 hasLocalPermission = newHasPermission,
                 searchResults = refreshedSearch,
@@ -1388,6 +1523,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             .setAlbumTitle(track.album)
             .setIsPlayable(true)
             .apply {
+                if (!spec.isAlreadyCached && track.sourceType == TrackSourceType.NAVIDROME_SUBSONIC &&
+                    spec.cacheKey.startsWith("${track.stableKey}:mp3_")
+                ) {
+                    setExtras(Bundle().apply { putBoolean(ONLINE_TRANSCODE, true) })
+                }
                 track.artworkUri?.let { setArtworkUri(Uri.parse(it)) }
             }
             .build()
@@ -1410,7 +1550,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
      * Updates queue order & repeat mode around the currently playing item WITHOUT calling
      * setMediaItems()/prepare(), preserving 100% glitch-free gapless playback.
      */
-    private fun updateControllerQueuePreservingCurrent(queue: QueueState) {
+    private fun updateControllerQueuePreservingCurrent(queue: QueueState, refreshUrls: Boolean = false) {
         val controller = mediaController ?: return
         if (queue.isEmpty) return
 
@@ -1437,7 +1577,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             controller.shuffleModeEnabled = false
             controller.repeatMode = targetRepeat
 
-            if (!orderMatches) {
+            if (!orderMatches || refreshUrls) {
                 val onWifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
                 _uiState.update { it.copy(isOnWifi = onWifi) }
                 val servers = _uiState.value.remoteServers
@@ -1477,6 +1617,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (queue.isEmpty) return
 
         val onWifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
+        queueOnWifi = onWifi
         _uiState.update { it.copy(isOnWifi = onWifi) }
 
         val (orderedTracks, targetIndex) = computeOrderedQueue(queue)
@@ -1489,9 +1630,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             controller.shuffleModeEnabled = false
             controller.repeatMode = playerRepeatModeFor(queue.mode)
             controller.setMediaItems(mediaItems, targetIndex, startPositionMs.coerceAtLeast(0L))
-            controller.prepare()
             controller.playWhenReady = playWhenReady
             if (playWhenReady) {
+                // Restoring a paused queue must not download audio or raise a quality prompt.
+                controller.prepare()
                 PlaybackServiceBridge.requestNotificationRefresh()
             }
         } finally {
@@ -1532,6 +1674,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     isBuffering = buffering,
+                    playbackError = if (playbackState == Player.STATE_READY) null else it.playbackError,
                     networkBytesPerSec = if (buffering) it.networkBytesPerSec else 0L
                 )
             }
@@ -1586,7 +1729,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 else -> PlaybackErrorCategory.UNKNOWN
             }
 
-            val (title, detail) = when (category) {
+            val offer = _uiState.value.originalOffer
+            val (title, detail) = if (offer != null) {
+                "${offer.requestedKbps} kbps 暂不可用" to "请重试或选择其他音质"
+            } else when (category) {
                 PlaybackErrorCategory.NETWORK_OR_MISSING ->
                     "音频源不可达或文件已移除" to "请检查网络连接或本地文件状态（${error.errorCodeName}）"
                 PlaybackErrorCategory.DECODE_OR_FORMAT ->
@@ -1612,6 +1758,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        connectivity?.unregisterNetworkCallback(networkCallback)
+        if (preCacheJob != null) {
+            preCacheCancelFlag.set(true)
+            OfflineCacheNotificationHelper.cancel(app)
+        }
         persistPlaybackContextAsync()
         eqSaveJob?.cancel()
         progressJob?.cancel()

@@ -58,9 +58,11 @@ object RemoteAuthRegistry {
 
 object NetworkQualityDetector {
     fun isOnUnmeteredWifi(context: Context): Boolean {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
-        val active = cm.activeNetwork ?: return true
-        val caps = cm.getNetworkCapabilities(active) ?: return true
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        val active = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(active) ?: return false
+        // Even a temporarily unmetered 5G plan must respect the mobile quality setting.
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return false
         return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)

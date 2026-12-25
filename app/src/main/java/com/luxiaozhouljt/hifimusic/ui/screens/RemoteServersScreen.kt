@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -49,8 +48,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,13 +58,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.luxiaozhouljt.hifimusic.core.model.CellularBitratePolicy
 import com.luxiaozhouljt.hifimusic.core.model.RemoteServerConfig
 import com.luxiaozhouljt.hifimusic.core.model.RemoteServerType
 import com.luxiaozhouljt.hifimusic.data.ServerConnectionTestResult
@@ -90,7 +85,7 @@ fun RemoteServersScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(VinylColors.ObsidianBg)
+            .background(VinylColors.Background)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -105,11 +100,11 @@ fun RemoteServersScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = VinylColors.MistText)
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = VinylColors.Ink)
             }
-            Text("远程曲库", style = MaterialTheme.typography.titleLarge, color = VinylColors.MistText, modifier = Modifier.weight(1f))
+            Text("远程曲库", style = MaterialTheme.typography.titleLarge, color = VinylColors.Ink, modifier = Modifier.weight(1f))
             IconButton(onClick = { showAddDialog = true }) {
-                Icon(Icons.Rounded.Add, contentDescription = "添加服务器", tint = VinylColors.AmberGold)
+                Icon(Icons.Rounded.Add, contentDescription = "添加服务器", tint = VinylColors.Accent)
             }
         }
 
@@ -118,11 +113,11 @@ fun RemoteServersScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Rounded.Dns, contentDescription = null, tint = VinylColors.DimText, modifier = Modifier.size(40.dp))
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text("尚未添加远程服务器", style = MaterialTheme.typography.titleMedium, color = VinylColors.MutedSlateText)
+                    Text("尚未添加远程服务器", style = MaterialTheme.typography.titleMedium, color = VinylColors.SecondaryInk)
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(
                         onClick = { showAddDialog = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AcidLime, contentColor = VinylColors.OnAcidLime),
+                        colors = ButtonDefaults.buttonColors(containerColor = VinylColors.Accent, contentColor = VinylColors.OnAccent),
                         shape = RoundedCornerShape(999.dp)
                     ) {
                         Text("添加服务器", fontWeight = FontWeight.Bold)
@@ -142,7 +137,7 @@ fun RemoteServersScreen(
 
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = VinylColors.SlateCard,
+                        color = VinylColors.Panel,
                         border = BorderStroke(0.8.dp, VinylColors.HairlineBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -167,7 +162,7 @@ fun RemoteServersScreen(
                                 Text(
                                     text = srv.name,
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = VinylColors.MistText,
+                                    color = VinylColors.Ink,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
@@ -175,14 +170,14 @@ fun RemoteServersScreen(
                                 Text(
                                     text = if (srv.type == RemoteServerType.NAVIDROME_SUBSONIC) "Navidrome" else "WebDAV",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = VinylColors.AmberGold
+                                    color = VinylColors.Accent
                                 )
                             }
 
                             Text(
                                 text = srv.baseUrl + if (srv.type == RemoteServerType.WEBDAV) srv.rootPath else "",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = VinylColors.MutedSlateText,
+                                color = VinylColors.SecondaryInk,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -204,12 +199,12 @@ fun RemoteServersScreen(
                                 Button(
                                     onClick = { onSyncServer(srv.id) },
                                     enabled = !isSyncing,
-                                    colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AcidLime, contentColor = VinylColors.OnAcidLime),
+                                    colors = ButtonDefaults.buttonColors(containerColor = VinylColors.Accent, contentColor = VinylColors.OnAccent),
                                     shape = RoundedCornerShape(999.dp),
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                                 ) {
                                     if (isSyncing) {
-                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = VinylColors.OnAcidLime)
+                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = VinylColors.OnAccent)
                                     } else {
                                         Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(15.dp))
                                     }
@@ -218,15 +213,15 @@ fun RemoteServersScreen(
                                 }
 
                                 TextButton(onClick = { onTestServer(srv) {} }) {
-                                    Icon(Icons.Rounded.NetworkCheck, contentDescription = null, tint = VinylColors.MutedSlateText, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.NetworkCheck, contentDescription = null, tint = VinylColors.SecondaryInk, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("测速", color = VinylColors.MutedSlateText)
+                                    Text("测速", color = VinylColors.SecondaryInk)
                                 }
 
                                 Spacer(modifier = Modifier.weight(1f))
 
                                 IconButton(onClick = { editingServer = srv }, modifier = Modifier.size(34.dp)) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = "编辑", tint = VinylColors.MutedSlateText, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.Edit, contentDescription = "编辑", tint = VinylColors.SecondaryInk, modifier = Modifier.size(18.dp))
                                 }
                                 IconButton(onClick = { onDeleteServer(srv.id) }, modifier = Modifier.size(34.dp)) {
                                     Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除", tint = VinylColors.DimText, modifier = Modifier.size(19.dp))
@@ -279,14 +274,12 @@ private fun AddEditServerDialog(
     var username by remember(initial) { mutableStateOf(initial?.username ?: "") }
     var password by remember(initial) { mutableStateOf(initial?.password ?: "") }
     var rootPath by remember(initial) { mutableStateOf(initial?.rootPath ?: "/") }
-    var wifiRaw by remember(initial) { mutableStateOf(initial?.wifiRawLossless ?: true) }
-    var cellularPolicy by remember(initial) { mutableStateOf(initial?.cellularPolicy ?: CellularBitratePolicy.BALANCED_192) }
     var showPassword by remember { mutableStateOf(false) }
 
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<ServerConnectionTestResult?>(null) }
 
-    fun buildConfig(): RemoteServerConfig = RemoteServerConfig(
+    fun buildConfig(): RemoteServerConfig = (initial ?: RemoteServerConfig(stableId, "", serverType, "")).copy(
         id = stableId,
         name = name.trim().ifEmpty { if (serverType == RemoteServerType.NAVIDROME_SUBSONIC) "Navidrome" else "WebDAV" },
         type = serverType,
@@ -294,22 +287,20 @@ private fun AddEditServerDialog(
         username = username.trim(),
         password = password,
         rootPath = rootPath.trim().ifEmpty { "/" },
-        wifiRawLossless = wifiRaw,
-        cellularPolicy = cellularPolicy,
-        enabled = true
+        enabled = initial?.enabled ?: true
     )
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = VinylColors.AmberGold,
+        focusedBorderColor = VinylColors.Accent,
         unfocusedBorderColor = VinylColors.HairlineBorder,
-        focusedTextColor = VinylColors.MistText,
-        unfocusedTextColor = VinylColors.MistText
+        focusedTextColor = VinylColors.Ink,
+        unfocusedTextColor = VinylColors.Ink
     )
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = VinylColors.ElevatedCard,
-        title = { Text(if (initial == null) "添加服务器" else "编辑服务器", color = VinylColors.MistText) },
+        title = { Text(if (initial == null) "添加服务器" else "编辑服务器", color = VinylColors.Ink) },
         text = {
             Column(
                 modifier = Modifier
@@ -323,8 +314,8 @@ private fun AddEditServerDialog(
                         onClick = { serverType = RemoteServerType.NAVIDROME_SUBSONIC },
                         label = { Text("Navidrome") },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = VinylColors.AmberContainer,
-                            selectedLabelColor = VinylColors.ChampagneGold
+                            selectedContainerColor = VinylColors.AccentContainer,
+                            selectedLabelColor = VinylColors.DeepAccent
                         ),
                         border = null
                     )
@@ -333,8 +324,8 @@ private fun AddEditServerDialog(
                         onClick = { serverType = RemoteServerType.WEBDAV },
                         label = { Text("WebDAV") },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = VinylColors.AmberContainer,
-                            selectedLabelColor = VinylColors.ChampagneGold
+                            selectedContainerColor = VinylColors.AccentContainer,
+                            selectedLabelColor = VinylColors.DeepAccent
                         ),
                         border = null
                     )
@@ -376,7 +367,7 @@ private fun AddEditServerDialog(
                             Icon(
                                 if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                 contentDescription = null,
-                                tint = VinylColors.MutedSlateText
+                                tint = VinylColors.SecondaryInk
                             )
                         }
                     },
@@ -393,33 +384,6 @@ private fun AddEditServerDialog(
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Wi-Fi 原码无损", color = VinylColors.MistText, modifier = Modifier.weight(1f))
-                        Switch(
-                            checked = wifiRaw,
-                            onCheckedChange = { wifiRaw = it },
-                            colors = SwitchDefaults.colors(checkedThumbColor = VinylColors.OnAcidLime, checkedTrackColor = VinylColors.AcidLime)
-                        )
-                    }
-                    Text("移动网络码率", style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CellularBitratePolicy.entries.forEach { policy ->
-                            FilterChip(
-                                selected = cellularPolicy == policy,
-                                onClick = { cellularPolicy = policy },
-                                label = { Text(policy.label, style = MaterialTheme.typography.labelSmall) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = VinylColors.AmberContainer,
-                                    selectedLabelColor = VinylColors.ChampagneGold
-                                ),
-                                border = null
-                            )
-                        }
-                    }
                 }
 
                 TextButton(
@@ -434,11 +398,11 @@ private fun AddEditServerDialog(
                     enabled = baseUrl.isNotBlank() && !testing
                 ) {
                     if (testing) {
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = VinylColors.AmberGold)
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = VinylColors.Accent)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("测试中…", color = VinylColors.ChampagneGold)
+                        Text("测试中…", color = VinylColors.DeepAccent)
                     } else {
-                        Text("测试连接", color = VinylColors.AmberGold)
+                        Text("测试连接", color = VinylColors.Accent)
                     }
                 }
 
@@ -464,14 +428,14 @@ private fun AddEditServerDialog(
             Button(
                 onClick = { onSave(buildConfig()) },
                 enabled = baseUrl.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.AcidLime, contentColor = VinylColors.OnAcidLime)
+                colors = ButtonDefaults.buttonColors(containerColor = VinylColors.Accent, contentColor = VinylColors.OnAccent)
             ) {
                 Text("保存", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("取消", color = VinylColors.MutedSlateText)
+                Text("取消", color = VinylColors.SecondaryInk)
             }
         }
     )

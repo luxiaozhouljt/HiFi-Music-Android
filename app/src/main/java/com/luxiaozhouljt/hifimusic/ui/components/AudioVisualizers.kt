@@ -93,11 +93,11 @@ fun MidnightWaveformBar(
             val frac = i.toFloat() / (barCount - 1)
 
             if (isElapsed) {
-                val topColor = if (frac < 0.25f) Color(0xFF7B76B8) else VinylColors.ChampagneGold
-                val midColor = if (frac < 0.25f) Color(0xFF5D5A8E) else VinylColors.VioletBright
+                val topColor = if (frac < 0.25f) Color(0xFF7B76B8) else VinylColors.DeepAccent
+                val midColor = if (frac < 0.25f) Color(0xFF5D5A8E) else VinylColors.Accent
                 drawRoundRect(
                     brush = Brush.verticalGradient(
-                        colors = listOf(topColor, midColor, VinylColors.IndigoDeep),
+                        colors = listOf(topColor, midColor, VinylColors.AccentShadow),
                         startY = topY,
                         endY = topY + barH
                     ),

@@ -101,6 +101,7 @@ class VinylPlaybackService : MediaSessionService() {
             .build()
 
         player.addListener(playerListener)
+        PlaybackServiceBridge.streamRecovery.attach(player)
         exoPlayer = player
 
         if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET && player.audioSessionId > 0) {
@@ -174,6 +175,7 @@ class VinylPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        PlaybackServiceBridge.streamRecovery.attach(null)
         PlaybackServiceBridge.onSleepTimerCommand = null
         PlaybackServiceBridge.onRefreshNotification = null
         PlaybackServiceBridge.updateAudioTelemetry(AudioTelemetry.SILENT)

@@ -32,8 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.luxiaozhouljt.hifimusic.core.model.Track
-import com.luxiaozhouljt.hifimusic.ui.components.KipAmbientBackdrop
-import com.luxiaozhouljt.hifimusic.ui.components.KipCircularIconButton
+import com.luxiaozhouljt.hifimusic.ui.components.AmbientBackdrop
+import com.luxiaozhouljt.hifimusic.ui.components.RoundIconButton
 import com.luxiaozhouljt.hifimusic.ui.components.TrackRowItem
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
 import com.luxiaozhouljt.hifimusic.viewmodel.MusicUiState
@@ -44,7 +44,8 @@ fun TrackCollectionScreen(
     tracks: List<Track>,
     uiState: MusicUiState,
     onBack: () -> Unit,
-    onPlayTracks: (List<Track>, Int) -> Unit,
+    onSelectTrack: (List<Track>, Int) -> Unit,
+    onPlayAll: (List<Track>) -> Unit,
     onEnqueueNext: (Track) -> Unit,
     onToggleFavorite: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
@@ -61,7 +62,7 @@ fun TrackCollectionScreen(
                 onClick = {}
             )
     ) {
-        KipAmbientBackdrop(modifier = Modifier.fillMaxSize(), glowStrength = 0.34f)
+        AmbientBackdrop(modifier = Modifier.fillMaxSize(), glowStrength = 0.34f)
 
         Column(
             modifier = Modifier
@@ -74,7 +75,7 @@ fun TrackCollectionScreen(
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                KipCircularIconButton(
+                RoundIconButton(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "返回",
                     onClick = onBack,
@@ -85,14 +86,14 @@ fun TrackCollectionScreen(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = VinylColors.MistText,
+                        color = VinylColors.Ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "${tracks.size} 首",
                         style = MaterialTheme.typography.labelMedium,
-                        color = VinylColors.MutedSlateText
+                        color = VinylColors.SecondaryInk
                     )
                 }
                 if (tracks.isNotEmpty()) {
@@ -100,14 +101,14 @@ fun TrackCollectionScreen(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)
-                            .background(VinylColors.AcidLime)
-                            .clickable { onPlayTracks(tracks, 0) },
+                            .background(VinylColors.Accent)
+                            .clickable { onPlayAll(tracks) },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.Rounded.PlayArrow,
                             contentDescription = "播放全部",
-                            tint = VinylColors.OnAcidLime,
+                            tint = VinylColors.OnAccent,
                             modifier = Modifier.size(23.dp)
                         )
                     }
@@ -133,7 +134,7 @@ fun TrackCollectionScreen(
                             isPlaying = uiState.isPlaying,
                             isFavorite = track.stableKey in uiState.favoriteKeys,
                             isCachedOffline = track.stableKey in uiState.cachedTrackKeys,
-                            onClick = { onPlayTracks(tracks, idx) },
+                            onClick = { onSelectTrack(tracks, idx) },
                             onEnqueueNext = { onEnqueueNext(track) },
                             onToggleFavorite = { onToggleFavorite(track) },
                             onAddToPlaylist = { onAddToPlaylist(track) },

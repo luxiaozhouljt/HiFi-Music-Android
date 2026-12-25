@@ -42,6 +42,7 @@ data class AudioTelemetry(
 
 @OptIn(UnstableApi::class)
 object PlaybackServiceBridge {
+    internal val streamRecovery = StreamRecovery()
 
     private val _networkBytesPerSec = MutableStateFlow(0L)
     val networkBytesPerSec: StateFlow<Long> = _networkBytesPerSec.asStateFlow()

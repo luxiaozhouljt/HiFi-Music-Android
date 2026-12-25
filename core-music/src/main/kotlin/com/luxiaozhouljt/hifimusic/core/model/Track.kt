@@ -37,8 +37,14 @@ data class RemoteServerConfig(
     val rootPath: String = "/",
     val wifiRawLossless: Boolean = true,
     val cellularPolicy: CellularBitratePolicy = CellularBitratePolicy.BALANCED_192,
-    val enabled: Boolean = true
-)
+    val enabled: Boolean = true,
+    // Keep v4.1 server settings readable. A null override follows the two network preferences.
+    val wifiPolicy: CellularBitratePolicy = if (wifiRawLossless) CellularBitratePolicy.RAW_LOSSLESS else cellularPolicy,
+    val playbackOverride: CellularBitratePolicy? = null
+) {
+    fun streamPolicy(isOnWifi: Boolean): CellularBitratePolicy =
+        playbackOverride ?: if (isOnWifi) wifiPolicy else cellularPolicy
+}
 
 @Serializable
 enum class AudioQualityTier(val priority: Int) {
@@ -150,8 +156,17 @@ data class Track(
     val remoteSongId: String? = null,
     val remoteAlbumId: String? = null,
     val trackNumber: Int = 0,
-    val year: Int = 0
+    val year: Int = 0,
+    val sourceSizeBytes: Long = 0L
 ) {
+    /** Full original file, in decimal MB. Older catalogs only store the average bitrate. */
+    val originalSizeMb: Double?
+        get() = when {
+            sourceSizeBytes > 0L -> sourceSizeBytes / 1_000_000.0
+            durationMs > 0L && bitrateKbps > 0 -> durationMs.toDouble() * bitrateKbps / 8_000_000.0
+            else -> null
+        }
+
     /**
      * Composite stable key safe for Compose LazyColumn / LazyVerticalGrid keys.
      * For Navidrome/Subsonic tracks with a server+song ID, excludes the salted stream URI

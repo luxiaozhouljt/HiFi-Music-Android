@@ -109,16 +109,12 @@ object SubsonicProtocol {
     ): String {
         val params = LinkedHashMap<String, String>()
         params["id"] = songId
-        if (isOnWifi && server.wifiRawLossless) {
+        val policy = server.streamPolicy(isOnWifi)
+        if (policy == CellularBitratePolicy.RAW_LOSSLESS) {
             params["format"] = "raw"
         } else {
-            val policy = if (isOnWifi) CellularBitratePolicy.RAW_LOSSLESS else server.cellularPolicy
-            if (policy == CellularBitratePolicy.RAW_LOSSLESS) {
-                params["format"] = "raw"
-            } else {
-                params["format"] = "mp3"
-                params["maxBitRate"] = policy.bitrateKbps.toString()
-            }
+            params["format"] = "mp3"
+            params["maxBitRate"] = policy.bitrateKbps.toString()
         }
         return buildEndpointUrl(server, "stream.view", params, saltOverride)
     }
@@ -129,8 +125,7 @@ object SubsonicProtocol {
     }
 
     fun buildStreamVariantKey(server: RemoteServerConfig, isOnWifi: Boolean): String {
-        if (isOnWifi && server.wifiRawLossless) return "raw"
-        val policy = if (isOnWifi) CellularBitratePolicy.RAW_LOSSLESS else server.cellularPolicy
+        val policy = server.streamPolicy(isOnWifi)
         return if (policy == CellularBitratePolicy.RAW_LOSSLESS) "raw" else "mp3_${policy.bitrateKbps}"
     }
 
@@ -332,7 +327,8 @@ object SubsonicProtocol {
             remoteSongId = songId,
             remoteAlbumId = obj.str("albumId") ?: fallbackAlbumId,
             trackNumber = trackNum,
-            year = year
+            year = year,
+            sourceSizeBytes = obj["size"]?.jsonPrimitive?.longOrNull?.coerceAtLeast(0L) ?: 0L
         )
     }
 

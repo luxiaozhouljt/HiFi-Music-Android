@@ -4,109 +4,81 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/**
- * KIP Carbon & Acid-Lime design system:
- * Matte carbon black canvas (#0B0C0D), subtle olive-lime top ambient radiance,
- * clean neutral charcoal surfaces (#15171A), hairline borders, crisp white typography,
- * and bold electric Acid-Lime (#D8F86A) primary accents with high-contrast black foregrounds.
- */
+/** Dark canvas for controls, with separate ink for light song and library cards. */
 object VinylColors {
-    val ObsidianBg = Color(0xFF0B0C0D)
-    val SlateCard = Color(0xFF15171A)
-    val GlassCard = Color(0xF5111316)
-    val ElevatedCard = Color(0xFF1D2024)
-    val SurfaceHighlight = Color(0xFF282C32)
-    val HairlineBorder = Color(0x1CFFFFFF)
-    val SubtleDivider = Color(0x12FFFFFF)
-
-    // Signature KIP Electric Acid-Lime palette
-    val AcidLime = Color(0xFFD8F86A)
-    val OnAcidLime = Color(0xFF0B0C0D)
-    val KipOliveGlow = Color(0xFF3E4C1A)
-
-    // Semantic aliases preserved across screens/sheets
-    val AmberGold = AcidLime
-    val ChampagneGold = Color(0xFFE7FC9C)
-    val WarmCopper = Color(0xFFB7E84A)
-    val AmberContainer = Color(0x24D8F86A)
-    val IndigoDeep = Color(0xFF4D6319)
-    val CyanSpark = Color(0xFFD8F86A)
-    val VioletBright = AcidLime
-
-    val MistText = Color(0xFFFFFFFF)
-    val MutedSlateText = Color(0xFF8F959E)
-    val DimText = Color(0xFF5D636D)
-
-    val HiResGold = AcidLime
-    val LosslessEmerald = Color(0xFF4ADE80)
-    val OnlineGreen = Color(0xFF4ADE80)
-    val ErrorCrimson = Color(0xFFF4607A)
-    val ErrorContainer = Color(0xFF2C141A)
-
-    val GlassBorderBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color(0x28FFFFFF),
-            Color(0x0AFFFFFF)
-        )
-    )
-
-    val AccentGradient = Brush.horizontalGradient(
-        colors = listOf(
-            Color(0xFFD8F86A),
-            Color(0xFFE9FD9D)
-        )
-    )
-
-    val PlayOrbGradient = Brush.linearGradient(
-        colors = listOf(
-            Color(0xFFDDF976),
-            Color(0xFFC8EC50)
-        )
-    )
+    val Background = Color(0xFF202022)
+    val Panel = Color(0xFF2C2B30)
+    val Dock = Color(0xFF39383F)
+    val ElevatedCard = Color(0xFF36353B)
+    val SurfaceHighlight = Color(0xFF4C4953)
+    val HairlineBorder = Color(0x38FFFFFF)
+    val SubtleDivider = Color(0x1FFFFFFF)
+    val Rose = Color(0xFFFE98D7)
+    val Purple = Color(0xFF9747D5)
+    val Orange = Color(0xFFFF8500)
+    val Accent = Color(0xFFDFB5FF)
+    val OnAccent = Color(0xFF29123E)
+    val Glow = Color(0xFF604275)
+    val DeepAccent = Color(0xFFF5D9FF)
+    val AccentContainer = Color(0xFF4E3266)
+    val AccentShadow = Color(0xFF9054C5)
+    val Ink = Color(0xFFFCFBFF)
+    val SecondaryInk = Color(0xFFC5C2CE)
+    val DimText = Color(0xFFB5B2BD)
+    val Tile = Color(0xFFFEFDFF)
+    val TileInk = Color(0xFF201D26)
+    val TileSecondary = Color(0xFF605C69)
+    val TileAccent = Color(0xFF7131A4)
+    val LosslessEmerald = Color(0xFF77E5B5)
+    val OnlineGreen = LosslessEmerald
+    val ErrorCrimson = Color(0xFFFFA7B4)
+    val ErrorContainer = Color(0xFF572A38)
 }
 
-private val KipDarkColorScheme = darkColorScheme(
-    primary = VinylColors.AcidLime,
-    onPrimary = VinylColors.OnAcidLime,
-    primaryContainer = Color(0xFF2A3314),
-    onPrimaryContainer = VinylColors.ChampagneGold,
-    secondary = Color(0xFFFFFFFF),
-    onSecondary = VinylColors.ObsidianBg,
+private val AppColors = darkColorScheme(
+    primary = VinylColors.Accent,
+    onPrimary = VinylColors.OnAccent,
+    primaryContainer = VinylColors.AccentContainer,
+    onPrimaryContainer = VinylColors.DeepAccent,
+    secondary = VinylColors.Ink,
+    onSecondary = VinylColors.Background,
     secondaryContainer = VinylColors.ElevatedCard,
-    onSecondaryContainer = VinylColors.MistText,
-    background = VinylColors.ObsidianBg,
-    onBackground = VinylColors.MistText,
-    surface = VinylColors.ObsidianBg,
-    onSurface = VinylColors.MistText,
-    surfaceVariant = VinylColors.SlateCard,
-    onSurfaceVariant = VinylColors.MutedSlateText,
-    surfaceContainerLowest = VinylColors.ObsidianBg,
-    surfaceContainerLow = VinylColors.SlateCard,
-    surfaceContainer = VinylColors.SlateCard,
+    onSecondaryContainer = VinylColors.Ink,
+    background = VinylColors.Background,
+    onBackground = VinylColors.Ink,
+    surface = VinylColors.Background,
+    onSurface = VinylColors.Ink,
+    surfaceVariant = VinylColors.Panel,
+    onSurfaceVariant = VinylColors.SecondaryInk,
+    surfaceContainerLowest = VinylColors.Background,
+    surfaceContainerLow = VinylColors.Panel,
+    surfaceContainer = VinylColors.Panel,
     surfaceContainerHigh = VinylColors.ElevatedCard,
     surfaceContainerHighest = VinylColors.SurfaceHighlight,
-    outline = VinylColors.HairlineBorder,
+    outline = VinylColors.SecondaryInk,
     outlineVariant = VinylColors.SubtleDivider,
     error = VinylColors.ErrorCrimson,
-    onError = VinylColors.MistText,
+    onError = VinylColors.OnAccent,
     errorContainer = VinylColors.ErrorContainer,
-    onErrorContainer = Color(0xFFFFB4C2)
+    onErrorContainer = VinylColors.ErrorCrimson
 )
 
-private val KipTypography = Typography(
+private val AppTypography = Typography(
     headlineMedium = TextStyle(
-        fontWeight = FontWeight.Bold,
+        fontFamily = FontFamily.Serif,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 26.sp,
         lineHeight = 32.sp,
         letterSpacing = (-0.5).sp
     ),
     titleLarge = TextStyle(
+        fontFamily = FontFamily.Serif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 19.sp,
         lineHeight = 25.sp,
@@ -144,8 +116,8 @@ private val KipTypography = Typography(
 @Composable
 fun VinylHiFiTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = KipDarkColorScheme,
-        typography = KipTypography,
+        colorScheme = AppColors,
+        typography = AppTypography,
         content = content
     )
 }

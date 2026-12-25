@@ -41,8 +41,8 @@ android {
         applicationId = "com.luxiaozhouljt.hifimusic"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "4.1.0"
+        versionCode = 11
+        versionName = "4.2.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -129,7 +129,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.palette.ktx)
 
     // Compose Material 3
     implementation(platform(libs.androidx.compose.bom))

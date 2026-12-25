@@ -145,6 +145,15 @@ object TrackLibraryEngine {
     private fun normalizeText(value: String): String =
         value.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
 
+    /** Pick up to 30 tracks outside listening history. A fully played library stays usable. */
+    fun discoveryMix(library: List<Track>, recentKeys: List<String>): List<Track> {
+        val recentlyPlayed = recentKeys.toHashSet()
+        val pool = library.filterNotTo(ArrayList()) { recentlyPlayed.isNotEmpty() && it.stableKey in recentlyPlayed }
+        if (pool.isEmpty()) pool.addAll(library)
+        pool.shuffle()
+        return pool.take(30)
+    }
+
     fun groupAlbums(tracks: List<Track>): List<AlbumGroup> {
         if (tracks.isEmpty()) return emptyList()
         return tracks.groupBy { track ->

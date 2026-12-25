@@ -1,26 +1,30 @@
-# 星弦 (`HiFi-Music-Android`) v4.0.1
+# 星弦 (`HiFi-Music-Android`)
 
-一款免费、无广告、纯净极简暗黑 Hi-Fi 风格的 Android 原生音乐播放器。原生支持 **本机无损曲库** 与 **电脑远程曲库直连（Navidrome / OpenSubsonic & WebDAV）**，支持 Wi-Fi 原码无损直出、移动网络自适应码率转码与整张专辑离线缓存。
+星弦是一款免费、无广告的 Android 音乐播放器。可以播放本机音乐，连接 Navidrome、OpenSubsonic 或 WebDAV 曲库，也可以把歌曲和专辑缓存到手机，离线收听。
 
 ---
 
-## 一、核心体验（v3.0 极简双栏重构）
+## 一、发现与播放
 
-1. **极简双栏导航，界面克制纯粹**
-   - **「发现」**：顶部直接集成胶囊搜索框（支持歌名/歌手/专辑/音质标签实时防串数据搜索），下方呈现继续聆听、最近播放与 2 列黑胶封套专辑墙；
-   - **「我的」**：2×2 清晰入口（全部曲库 / 我喜欢的 / 最近播放 / 离线缓存）、自建与导入歌单（M3U / M3U8 / JSON）以及「设置」统一入口；
-   - **「设置」**：集中管理远程曲库、本机扫描与短音频/目录过滤、通知栏播控权限、硬件均衡器、睡眠定时、播放倍速、缓存清理与关于/开源协议，无冗余重复项。
+**发现** 页的「随心听」优先从近期没听过的歌曲中随机选取最多 30 首。左右滑动「精选专辑」可换一组专辑，点封面打开曲目列表。右上角可以搜索歌曲、歌手和专辑，下方可查看最近播放。再次点选正在播放的歌曲会打开唱片页，保留当前进度和播放队列。
 
-2. **Midnight Echo 午夜星紫蓝视觉与沉浸播控**
-   - 深邃午夜靛蓝 `#0B0D18` + 星紫电光蓝 (`#8B5CF6` → `#38BDF8`) 玻璃光晕体系，启动页与桌面图标同步重绘；
-   - **环形发光轨道唱片播放页**：旋转圆形专辑封面 + 发光星紫电光蓝轨道进度环 + 零权限实时动态声波条 + 发光中心播放球 + 底部毛玻璃胶囊快捷键（歌单 / 歌词 / 音效 / 缓存实时状态），支持播放模式切换顶层轻提示；
-   - **竖向滑杆 `EQ Studio`**：原生硬件均衡器竖向发光推子 + 音效预设 + 真实硬件低音增强（`BassBoost`）；
-   - 完整 Media3 前台播放服务（`MediaSessionService`），支持锁屏与通知栏播控、音频焦点管理、拔耳机/断蓝牙自动暂停、队列排序与断点续播。
+**我的** 页提供全部曲库、我喜欢的、离线与存储，以及自建和导入的歌单。在「离线与存储」里可以单独清理封面缓存。
 
-3. **电脑本地音乐库外网播放（支持万级曲库全量同步）**
-   - **Navidrome / OpenSubsonic**：采用 OpenSubsonic `search3.view` 全分页高速同步（突破 500 专辑单页限制，支持数千至数万首全量同步）+ `getAlbumList2` 全分页兜底，支持盐值 MD5 Token 鉴权、测速、同步歌词与收藏双向同步，以及 Wi-Fi 原码无损 + 移动网络省流转码；
-   - **WebDAV**：原生 `PROPFIND` 递归扫描目录，自动匹配封面与同名 `.lrc` 歌词，透明注入 Basic Auth；
-   - **离线缓存**：基于 Media3 `SimpleCache` + `CacheWriter`，支持单曲与整张专辑一键离线缓存。
+**设置** 在「我的」右上角。这里可以添加远程曲库、扫描本机音乐、设置扫描过滤和管理通知栏播控。进入「关于星弦」可查看应用版本、简介、MIT 许可原文和上游项目致谢。
+
+### 播放页
+
+- 点迷你播放器进入播放页。点顶部「唱片」「歌词」或左右滑动内容区可切换视图，左上角下拉可收起播放器。歌词页可点选歌词跳转，加载结束仍无歌词时才显示导入 LRC 的入口。
+- 点歌名下方的「音质」可查看音频信息。播放未缓存的 Navidrome / OpenSubsonic 歌曲时，可选择原始音质或 320、192、128 kbps，也可在自动模式下分别设置 Wi-Fi 和移动网络的音质。各曲库独立保存偏好，转码取决于服务器支持。
+- 当在线转码版本无法播放时，播放器会询问是否临时改用原始音质。整首流量优先按文件大小估算，缺少大小时按原始码率和时长估算。确认后仅切换当前歌曲，保留曲库的音质偏好。
+- 播放控制区可切换播放模式、上一首、下一首和播放队列。唱片页底部可加入歌单、打开均衡器、调整倍速、设置睡眠定时和缓存歌曲。加入歌单时，可以直接选歌单或新建歌单，已经收录这首歌的歌单会标出「已加入」。
+- Media3 前台播放服务支持锁屏及通知栏播控、音频焦点管理、耳机断开时自动暂停和断点续播。
+
+### 远程曲库与离线收听
+
+- Navidrome / OpenSubsonic 使用 `search3.view` 分页同步曲库，必要时使用 `getAlbumList2`。支持同步歌词和收藏。
+- WebDAV 使用 `PROPFIND` 递归扫描目录，匹配封面与同名 `.lrc` 歌词。
+- 离线缓存使用 Media3 `SimpleCache` 和 `CacheWriter`，支持单曲与整张专辑。
 
 ---
 
@@ -37,7 +41,7 @@
 
 ```text
 HiFi-Music-Android/
-├── core-music/                 # 纯 Kotlin/JVM 模块（25 项单元测试）
+├── core-music/                 # 纯 Kotlin/JVM 模块（35 项单元测试）
 │   ├── model/                  # Track 复合稳定键、真实音质分级、专辑/歌手分组、远程服务器配置
 │   ├── remote/                 # SubsonicProtocol (MD5 鉴权/转码/歌词) & WebDavProtocol (XML PROPFIND)
 │   ├── lyrics/                 # LrcParser (UTF-8 BOM / GBK / 多时间戳 / 双语合并 / 二分查找)
@@ -48,7 +52,7 @@ HiFi-Music-Android/
 │   ├── data/                   # AtomicFile 原子持久化、MediaStore 扫库、Navidrome & WebDAV 客户端
 │   ├── player/                 # MediaSessionService、AudioSpectrumProcessor、SimpleCache、AudioFX EQ
 │   ├── viewmodel/              # 单向不可变 StateFlow、离线预缓存、精细错误恢复
-│   └── ui/                     # Jetpack Compose Material 3 极简暗黑 Hi-Fi UI
+│   └── ui/                     # Jetpack Compose Material 3 深色界面
 └── .github/workflows/
     └── build-android.yml       # 自动单测 -> Android Lint -> 签名 Release APK -> Artifact / Tag Release
 ```
@@ -56,13 +60,15 @@ HiFi-Music-Android/
 | 组件 | 版本 | 协议 |
 | :--- | :--- | :--- |
 | AndroidX Media3 (`exoplayer`, `session`, `datasource-okhttp`, `database`) | `1.11.2` | Apache-2.0 |
-| Jetpack Compose BOM / Coil 3 / SplashScreen / Palette | `2026.12.00` / `3.7.0` / `1.2.0` / `1.1.0` | Apache-2.0 |
+| Jetpack Compose BOM / Coil 3 / SplashScreen | `2026.12.00` / `3.7.0` / `1.2.0` | Apache-2.0 |
 | Kotlin / AGP / Gradle | `2.5.0` / `9.5.3` / `9.6.0` | Apache-2.0 |
 
 ---
 
 ## 四、真机安装与开源协议
 
-1. 从 GitHub Releases 下载已签名的 `XingXian-4.0.1-release.apk` 与 `.sha256` 校验文件；
-2. 核验 SHA-256 一致后直接安装至 Android 8.0+（API 26+）真机（已含 v1/v2/v3 签名，支持配置仓库 Secrets 固定正式 Keystore）；
-3. 本项目基于 [MIT License](LICENSE) 开源。
+正式版从 [GitHub Releases](https://github.com/luxiaozhouljt/HiFi-Music-Android/releases) 下载对应的 APK 和 `.sha256` 文件，核对 SHA-256 后可在 Android 8.0 及以上设备安装。
+
+本地运行 `./gradlew :app:assembleDebug` 可生成「星弦·测试」。测试包的应用 ID 带有 `.debug` 后缀，可与正式版共存。两个版本的设置、曲库索引和缓存各自独立。
+
+本项目基于 [MIT License](LICENSE) 开源。

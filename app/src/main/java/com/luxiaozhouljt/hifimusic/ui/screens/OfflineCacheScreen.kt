@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -34,17 +35,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.luxiaozhouljt.hifimusic.core.model.Track
-import com.luxiaozhouljt.hifimusic.ui.components.KipAmbientBackdrop
-import com.luxiaozhouljt.hifimusic.ui.components.KipCircularIconButton
+import com.luxiaozhouljt.hifimusic.ui.components.AmbientBackdrop
+import com.luxiaozhouljt.hifimusic.ui.components.RoundIconButton
 import com.luxiaozhouljt.hifimusic.ui.components.TrackRowItem
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
 import com.luxiaozhouljt.hifimusic.viewmodel.MusicUiState
@@ -59,11 +62,12 @@ import java.util.Locale
 fun OfflineCacheScreen(
     uiState: MusicUiState,
     onBack: () -> Unit,
-    onPlayTracks: (List<Track>, Int) -> Unit,
+    onSelectTrack: (List<Track>, Int) -> Unit,
+    onPlayAll: (List<Track>) -> Unit,
     onEnqueueNext: (Track) -> Unit,
     onToggleFavorite: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
-    onCacheTracksOffline: (String, List<Track>) -> Unit,
+    onClearCovers: () -> Unit,
     onCancelPreCache: () -> Unit,
     onRemoveCachedTrack: (Track) -> Unit,
     onClearAllCaches: () -> Unit
@@ -72,6 +76,29 @@ fun OfflineCacheScreen(
         uiState.allTracks.filter { it.stableKey in uiState.cachedTrackKeys }
     }
     val progress = uiState.preCacheProgress
+    var confirmClearAll by remember { mutableStateOf(false) }
+    var confirmCovers by remember { mutableStateOf(false) }
+    if (confirmClearAll || confirmCovers) {
+        fun dismiss() { confirmClearAll = false; confirmCovers = false }
+        AlertDialog(
+            onDismissRequest = ::dismiss,
+            title = { Text(if (confirmClearAll) "清空全部缓存？" else "清理封面缓存？") },
+            text = {
+                Text(if (confirmClearAll) "将移除 ${cachedTracks.size} 首离线歌曲和封面图片。服务器和本机的原文件会保留。"
+                     else "只清理封面图片，保留所有离线歌曲。")
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !uiState.isClearingCache && (!confirmClearAll || !progress.active),
+                    onClick = {
+                        if (confirmClearAll) onClearAllCaches() else onClearCovers()
+                        dismiss()
+                    }
+                ) { Text("清理", color = VinylColors.ErrorCrimson) }
+            },
+            dismissButton = { TextButton(onClick = ::dismiss) { Text("取消") } }
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -82,7 +109,7 @@ fun OfflineCacheScreen(
                 onClick = {}
             )
     ) {
-        KipAmbientBackdrop(modifier = Modifier.fillMaxSize(), glowStrength = 0.35f)
+        AmbientBackdrop(modifier = Modifier.fillMaxSize(), glowStrength = 0.35f)
 
         Column(
             modifier = Modifier
@@ -96,7 +123,7 @@ fun OfflineCacheScreen(
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                KipCircularIconButton(
+                RoundIconButton(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "返回",
                     onClick = onBack,
@@ -105,21 +132,21 @@ fun OfflineCacheScreen(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "离线缓存",
+                        text = "离线与存储",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = VinylColors.MistText
+                        color = VinylColors.Ink
                     )
                     Text(
                         text = "${cachedTracks.size} 首 · ${formatBytesMb(uiState.cacheStats.audioCacheBytes)}",
                         style = MaterialTheme.typography.labelMedium,
-                        color = VinylColors.MutedSlateText
+                        color = VinylColors.SecondaryInk
                     )
                 }
-                if (cachedTracks.isNotEmpty()) {
-                    KipCircularIconButton(
+                if (cachedTracks.isNotEmpty() && !progress.active && !uiState.isClearingCache) {
+                    RoundIconButton(
                         icon = Icons.Rounded.DeleteSweep,
-                        contentDescription = "清空缓存",
-                        onClick = onClearAllCaches,
+                        contentDescription = "清空全部缓存",
+                        onClick = { confirmClearAll = true },
                         size = 38.dp
                     )
                 }
@@ -130,13 +157,25 @@ fun OfflineCacheScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // 1. Live Active Download Task Card
+                item(key = "cover_storage") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("封面缓存", modifier = Modifier.weight(1f), color = VinylColors.Ink)
+                        Text(formatBytesMb(uiState.cacheStats.imageCacheBytes), color = VinylColors.SecondaryInk)
+                        TextButton(
+                            enabled = !uiState.isClearingCache && uiState.cacheStats.imageCacheBytes > 0,
+                            onClick = { confirmCovers = true }
+                        ) { Text("清理") }
+                    }
+                }
                 if (progress.active) {
                     item(key = "offline_active_task") {
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = VinylColors.SlateCard,
-                            border = BorderStroke(1.dp, VinylColors.AcidLime.copy(alpha = 0.65f)),
+                            color = VinylColors.Panel,
+                            border = BorderStroke(1.dp, VinylColors.Accent.copy(alpha = 0.65f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -150,20 +189,20 @@ fun OfflineCacheScreen(
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(999.dp))
-                                            .background(VinylColors.AmberContainer)
+                                            .background(VinylColors.AccentContainer)
                                             .padding(horizontal = 10.dp, vertical = 4.dp)
                                     ) {
                                         Text(
                                             text = "正在离线缓存",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = VinylColors.AcidLime
+                                            color = VinylColors.Accent
                                         )
                                     }
                                     Spacer(modifier = Modifier.weight(1f))
                                     Text(
                                         text = "${progress.overallPercent}%",
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = VinylColors.AcidLime
+                                        color = VinylColors.Accent
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     TextButton(
@@ -173,11 +212,11 @@ fun OfflineCacheScreen(
                                         Icon(
                                             Icons.Rounded.Close,
                                             contentDescription = "取消",
-                                            tint = VinylColors.MutedSlateText,
+                                            tint = VinylColors.SecondaryInk,
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(2.dp))
-                                        Text("取消", style = MaterialTheme.typography.labelMedium, color = VinylColors.MutedSlateText)
+                                        Text("取消", style = MaterialTheme.typography.labelMedium, color = VinylColors.SecondaryInk)
                                     }
                                 }
 
@@ -185,7 +224,7 @@ fun OfflineCacheScreen(
                                     Text(
                                         text = progress.currentTrackTitle.ifBlank { progress.label },
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = VinylColors.MistText,
+                                        color = VinylColors.Ink,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -193,7 +232,7 @@ fun OfflineCacheScreen(
                                         Text(
                                             text = progress.currentTrackArtist,
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = VinylColors.MutedSlateText,
+                                            color = VinylColors.SecondaryInk,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -207,7 +246,7 @@ fun OfflineCacheScreen(
                                             .fillMaxWidth()
                                             .height(5.dp)
                                             .clip(RoundedCornerShape(999.dp)),
-                                        color = VinylColors.AcidLime,
+                                        color = VinylColors.Accent,
                                         trackColor = VinylColors.SurfaceHighlight
                                     )
                                 } else {
@@ -216,7 +255,7 @@ fun OfflineCacheScreen(
                                             .fillMaxWidth()
                                             .height(5.dp)
                                             .clip(RoundedCornerShape(999.dp)),
-                                        color = VinylColors.AcidLime,
+                                        color = VinylColors.Accent,
                                         trackColor = VinylColors.SurfaceHighlight
                                     )
                                 }
@@ -234,19 +273,19 @@ fun OfflineCacheScreen(
                                     Text(
                                         text = countLabel,
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = VinylColors.MutedSlateText
+                                        color = VinylColors.SecondaryInk
                                     )
                                     if (progress.totalBytes > 0L) {
                                         Text(
                                             text = "${formatBytesMb(progress.bytesCached)} / ${formatBytesMb(progress.totalBytes)}",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = VinylColors.ChampagneGold
+                                            color = VinylColors.DeepAccent
                                         )
                                     } else if (progress.bytesCached > 0L) {
                                         Text(
                                             text = formatBytesMb(progress.bytesCached),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = VinylColors.ChampagneGold
+                                            color = VinylColors.DeepAccent
                                         )
                                     }
                                 }
@@ -257,7 +296,7 @@ fun OfflineCacheScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(VinylColors.ObsidianBg.copy(alpha = 0.55f))
+                                            .background(VinylColors.Background.copy(alpha = 0.55f))
                                             .padding(horizontal = 12.dp, vertical = 8.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
@@ -270,7 +309,7 @@ fun OfflineCacheScreen(
                                             Text(
                                                 text = "· ${queued.title} - ${queued.artist}",
                                                 style = MaterialTheme.typography.labelMedium,
-                                                color = VinylColors.MutedSlateText,
+                                                color = VinylColors.SecondaryInk,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -309,11 +348,11 @@ fun OfflineCacheScreen(
                                 Text(
                                     text = "暂无离线缓存",
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = VinylColors.MistText
+                                    color = VinylColors.Ink
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "仅保存你手动点击「离线缓存」的曲目",
+                                    text = "在播放页点「缓存」，也可以在专辑页缓存整张专辑",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = VinylColors.DimText
                                 )
@@ -338,23 +377,23 @@ fun OfflineCacheScreen(
                             Text(
                                 text = "已缓存曲目 (${cachedTracks.size})",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = VinylColors.MistText,
+                                color = VinylColors.Ink,
                                 modifier = Modifier.weight(1f)
                             )
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
-                                color = VinylColors.AcidLime,
+                                color = VinylColors.Accent,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
-                                    .clickable { onPlayTracks(cachedTracks, 0) }
+                                    .clickable { onPlayAll(cachedTracks) }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = VinylColors.OnAcidLime, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = VinylColors.OnAccent, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(3.dp))
-                                    Text("播放全部", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = VinylColors.OnAcidLime)
+                                    Text("播放全部", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = VinylColors.OnAccent)
                                 }
                             }
                         }
@@ -370,11 +409,10 @@ fun OfflineCacheScreen(
                             isPlaying = uiState.isPlaying,
                             isFavorite = track.stableKey in uiState.favoriteKeys,
                             isCachedOffline = true,
-                            onClick = { onPlayTracks(cachedTracks, idx) },
+                            onClick = { onSelectTrack(cachedTracks, idx) },
                             onEnqueueNext = { onEnqueueNext(track) },
                             onToggleFavorite = { onToggleFavorite(track) },
                             onAddToPlaylist = { onAddToPlaylist(track) },
-                            onCacheOffline = { onCacheTracksOffline(track.title, listOf(track)) },
                             extraMenuActionLabel = "删除离线缓存",
                             onExtraMenuAction = { onRemoveCachedTrack(track) }
                         )

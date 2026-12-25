@@ -56,6 +56,9 @@ jobs:
             echo "SIGNING_STORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
             echo "SIGNING_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
             echo "SIGNING_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "::error::Release tags require the existing Android signing key."
+            exit 1
           else
             echo "Signing mode: EPHEMERAL FALLBACK (no release keystore secrets configured; generating temporary self-signed keystore)"
             keytool -genkeypair -v \
@@ -77,20 +80,27 @@ jobs:
         run: ./gradlew :app:assembleRelease --stacktrace
 
       - name: Verify APK signature & compute SHA-256
+        shell: bash
         run: |
           mkdir -p dist
-          VERSION_TAG="${GITHUB_REF_NAME#v}"
-          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
-            VERSION_TAG="4.1.0-${GITHUB_SHA::7}"
+          VERSION_NAME="$(jq -er '.elements[0].versionName' app/build/outputs/apk/release/output-metadata.json)"
+          VERSION_TAG="$VERSION_NAME-${GITHUB_SHA::7}"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            if [[ "$GITHUB_REF_NAME" != "v$VERSION_NAME" ]]; then
+              echo "::error::Release tag and APK version must match."
+              exit 1
+            fi
+            VERSION_TAG="$VERSION_NAME"
           fi
           SRC_APK="app/build/outputs/apk/release/app-release.apk"
           OUT_APK="dist/XingXian-${VERSION_TAG}-release.apk"
           cp "$SRC_APK" "$OUT_APK"
 
           APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)"
-          if [ -n "$APKSIGNER" ]; then
-            echo "Verifying APK signature with $APKSIGNER"
-            "$APKSIGNER" verify --verbose --print-certs "$OUT_APK"
+          "$APKSIGNER" verify --verbose --print-certs "$OUT_APK" | tee "$RUNNER_TEMP/apk-signature.txt"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            # Keep published APKs upgrade-compatible with the v4.1.0 release.
+            grep -Fxq 'Signer #1 certificate SHA-256 digest: 9b6ea432cd6f14fc0ff7c47644990fed80f931f532b037c00939bb2a0f7957ad' "$RUNNER_TEMP/apk-signature.txt"
           fi
 
           (cd dist && sha256sum "$(basename "$OUT_APK")" > "$(basename "$OUT_APK").sha256")
@@ -126,7 +136,10 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/*.apk dist/*.sha256 --clobber
           else
+            NOTES=(--generate-notes)
+            if [[ -f "releases/$TAG.md" ]]; then
+              NOTES=(--notes-file "releases/$TAG.md")
+            fi
             gh release create "$TAG" dist/*.apk dist/*.sha256 \
-              --title "星弦 $TAG" \
-              --notes "星弦 (XingXian) signed Release APK built by GitHub Actions after passing :core-music JVM unit tests and Android Lint."
+              --verify-tag --title "星弦 $TAG" "${NOTES[@]}"
           fi
