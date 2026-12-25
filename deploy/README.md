@@ -24,11 +24,11 @@ SSH 登录你的云服务器后，执行一条命令：
 
 - **无域名直连版（国内服务器推荐带加速镜像）**：
   ```bash
-  curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/luxiaozhouljt/HiFi-Music-Android/main/deploy/vps-oneclick.sh -o vps-oneclick.sh && sudo bash vps-oneclick.sh --mirror https://gh-proxy.com/
+  curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/luxiaozhouljt/XingXian-Android/main/deploy/vps-oneclick.sh -o vps-oneclick.sh && sudo bash vps-oneclick.sh --mirror https://gh-proxy.com/
   ```
 - **有域名自动 HTTPS 版**（先将域名 A 记录解析到云服务器 IP）：
   ```bash
-  curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/luxiaozhouljt/HiFi-Music-Android/main/deploy/vps-oneclick.sh -o vps-oneclick.sh && sudo bash vps-oneclick.sh --domain music.yourdomain.com --mirror https://gh-proxy.com/
+  curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/luxiaozhouljt/XingXian-Android/main/deploy/vps-oneclick.sh -o vps-oneclick.sh && sudo bash vps-oneclick.sh --domain music.yourdomain.com --mirror https://gh-proxy.com/
   ```
 
 > **记得在云厂商控制台的「防火墙 / 安全组」放行 TCP 端口**：
@@ -50,8 +50,9 @@ powershell -ExecutionPolicy Bypass -File .\pc-windows-oneclick.ps1 -MusicFolder 
 
 脚本会自动完成：
 1. 下载官方轻量音乐服务端 **Navidrome** 与 **frpc**（默认装在 `D:\XingXian-Server`，不污染 C 盘）；
-2. 开启 **TLS 加密隧道** 将本地 `127.0.0.1:4533` 安全映射到云服务器；
-3. 自动静默后台启动并注册开机自启（随时可双击 `stop.bat` 停止）。
+2. 自动准备 **FFmpeg**（支持 `-FfmpegDir` 指定，或自动查找 `PATH` 与 `D:\Music\tools\ffmpeg\bin`；若新机未安装则自动下载静态精简版至 `ffmpeg\bin`），并在 `navidrome.toml` 与启动脚本中自动配置（转码缓存上限 `100MB`：选原始音质直出原档，选 `320 / 192 / 128 kbps` 按需实时转码）；
+3. 开启 **TLS 加密隧道** 将本地 `127.0.0.1:4533` 安全映射到云服务器；
+4. 自动静默后台启动并注册开机自启（随时可双击 `stop.bat` 停止）。
 
 ---
 

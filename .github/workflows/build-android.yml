@@ -69,7 +69,7 @@ jobs:
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -dname "CN=XingXian, OU=Android, O=HiFi-Music-Android, L=Local, ST=Local, C=US"
+              -dname "CN=XingXian, OU=Android, O=XingXian-Android, L=Local, ST=Local, C=US"
             echo "SIGNING_STORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
             echo "SIGNING_STORE_PASSWORD=xingxian-release-2026" >> "$GITHUB_ENV"
             echo "SIGNING_KEY_ALIAS=xingxian" >> "$GITHUB_ENV"

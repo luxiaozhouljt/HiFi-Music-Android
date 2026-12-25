@@ -196,9 +196,9 @@ echo ""
 echo "接下来，在存有本地音乐的 Windows 电脑上打开 PowerShell，直接复制运行下面这行命令："
 echo ""
 if [[ -n "$MIRROR" ]]; then
-  echo "irm '${MIRROR}https://raw.githubusercontent.com/luxiaozhouljt/HiFi-Music-Android/main/deploy/pc-windows-oneclick.ps1' | iex; Install-XingXianPC -VpsHost '${PUBLIC_IP}' -Token '${TOKEN}' -VpsPort ${FRP_PORT} -RemoteMusicPort ${MUSIC_PORT} -MirrorPrefix '${MIRROR}'"
+  echo "irm '${MIRROR}https://raw.githubusercontent.com/luxiaozhouljt/XingXian-Android/main/deploy/pc-windows-oneclick.ps1' | iex; Install-XingXianPC -VpsHost '${PUBLIC_IP}' -Token '${TOKEN}' -VpsPort ${FRP_PORT} -RemoteMusicPort ${MUSIC_PORT} -MirrorPrefix '${MIRROR}'"
 else
-  echo "irm 'https://raw.githubusercontent.com/luxiaozhouljt/HiFi-Music-Android/main/deploy/pc-windows-oneclick.ps1' | iex; Install-XingXianPC -VpsHost '${PUBLIC_IP}' -Token '${TOKEN}' -VpsPort ${FRP_PORT} -RemoteMusicPort ${MUSIC_PORT}"
+  echo "irm 'https://raw.githubusercontent.com/luxiaozhouljt/XingXian-Android/main/deploy/pc-windows-oneclick.ps1' | iex; Install-XingXianPC -VpsHost '${PUBLIC_IP}' -Token '${TOKEN}' -VpsPort ${FRP_PORT} -RemoteMusicPort ${MUSIC_PORT}"
 fi
 echo ""
 echo "查看服务端运行状态: systemctl status xingxian-frps"

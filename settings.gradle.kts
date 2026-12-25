@@ -20,7 +20,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "HiFi-Music-Android"
+rootProject.name = "XingXian-Android"
 include(":core-music")
 if (providers.gradleProperty("coreOnly").orNull != "true") {
     include(":app")

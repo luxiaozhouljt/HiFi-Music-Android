@@ -1,74 +1,111 @@
-# 星弦 (`HiFi-Music-Android`)
+<div align="center">
 
-星弦是一款免费、无广告的 Android 音乐播放器。可以播放本机音乐，连接 Navidrome、OpenSubsonic 或 WebDAV 曲库，也可以把歌曲和专辑缓存到手机，离线收听。
+<img src="docs/xingxian-icon.svg" width="96" height="96" alt="星弦 XingXian" />
 
----
+# 星弦 · XingXian
 
-## 一、发现与播放
+**免费、无广告、暗黑黑胶沉浸风的 Android 原生音乐播放器**
 
-**发现** 页的「随心听」优先从近期没听过的歌曲中随机选取最多 30 首。左右滑动「精选专辑」可换一组专辑，点封面打开曲目列表。右上角可以搜索歌曲、歌手和专辑，下方可查看最近播放。再次点选正在播放的歌曲会打开唱片页，保留当前进度和播放队列。
+播放本机无损曲库 · 直连 Navidrome / OpenSubsonic / WebDAV · 独立音质离线缓存
 
-**我的** 页提供全部曲库、我喜欢的、离线与存储，以及自建和导入的歌单。在「离线与存储」里可以单独清理封面缓存。
+[![Build & Release](https://github.com/luxiaozhouljt/XingXian-Android/actions/workflows/build-android.yml/badge.svg)](https://github.com/luxiaozhouljt/XingXian-Android/actions/workflows/build-android.yml)
+[![Release](https://img.shields.io/github/v/release/luxiaozhouljt/XingXian-Android?color=9747D5&label=Release)](https://github.com/luxiaozhouljt/XingXian-Android/releases/latest)
+[![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-77E5B5)](https://github.com/luxiaozhouljt/XingXian-Android/releases/latest)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.5%20%C2%B7%20Compose%20%C2%B7%20Media3-DFB5FF)](#工程架构与技术栈)
+[![License](https://img.shields.io/github/license/luxiaozhouljt/XingXian-Android?color=FE98D7)](LICENSE)
 
-**设置** 在「我的」右上角。这里可以添加远程曲库、扫描本机音乐、设置扫描过滤和管理通知栏播控。进入「关于星弦」可查看应用版本、简介、MIT 许可原文和上游项目致谢。
+[下载最新 APK](https://github.com/luxiaozhouljt/XingXian-Android/releases/latest) · [远程曲库一键部署](deploy/README.md) · [工程架构](#工程架构与技术栈) · [开源许可](LICENSE)
 
-### 播放页
-
-- 点迷你播放器进入播放页。点顶部「唱片」「歌词」或左右滑动内容区可切换视图，左上角下拉可收起播放器。歌词页可点选歌词跳转，加载结束仍无歌词时才显示导入 LRC 的入口。
-- 点歌名下方的「音质」可查看音频信息。播放未缓存的 Navidrome / OpenSubsonic 歌曲时，可选择原始音质或 320、192、128 kbps，也可在自动模式下分别设置 Wi-Fi 和移动网络的音质。各曲库独立保存偏好，转码取决于服务器支持。
-- 当在线转码版本无法播放时，播放器会询问是否临时改用原始音质。整首流量优先按文件大小估算，缺少大小时按原始码率和时长估算。确认后仅切换当前歌曲，保留曲库的音质偏好。
-- 播放控制区可切换播放模式、上一首、下一首和播放队列。唱片页底部可加入歌单、打开均衡器、调整倍速、设置睡眠定时和缓存歌曲。加入歌单时，可以直接选歌单或新建歌单，已经收录这首歌的歌单会标出「已加入」。
-- Media3 前台播放服务支持锁屏及通知栏播控、音频焦点管理、耳机断开时自动暂停和断点续播。
-
-### 远程曲库与离线收听
-
-- Navidrome / OpenSubsonic 使用 `search3.view` 分页同步曲库，必要时使用 `getAlbumList2`。支持同步歌词和收藏。
-- WebDAV 使用 `PROPFIND` 递归扫描目录，匹配封面与同名 `.lrc` 歌词。
-- 离线缓存使用 Media3 `SimpleCache` 和 `CacheWriter`，支持单曲与整张专辑。
+</div>
 
 ---
 
-## 二、手机外网连接电脑曲库（一键部署方案）
+## 核心特性
 
-已内置完整的云服务器 + Windows 电脑一键部署脚本，详见 **[deploy/README.md](deploy/README.md)**：
+### 沉浸界面与交互
+- **统一暗黑黑胶视觉**：暖炭黑基底 (`#202022`) + 薰衣草紫/玫瑰粉/暖橙点缀 + 奶白圆角曲目卡片 (`#FEFDFF`) 与衬线标题，冷启动无白屏闪烁，零广告、零弹窗、零强制登录。
+- **发现页**：顶部快捷搜索（支持歌名/歌手/专辑/音质格式/目录多词检索）、「随心听」智能避重漫游、「精选专辑」翻页卡片、横滑「常听歌手」圆头像与「今日推荐」（每日按不同歌手挑 3 首近期未播好歌，支持「换一批」）。
+- **播放页**：大尺寸旋转黑胶唱片（**点击封面**或**左滑**切换歌词页，**唱片区下拉**收起播放器）；顶栏音质胶囊一键查看真实解码参数与切音质；歌名左对齐配「我喜欢」与「加入歌单」；底部轻盈 4 工具（均衡器 / 倍速 / 定时 / 离线缓存）。
+- **单行胶囊三键迷你播控条**：紧凑柔和胶囊收纳「上一首 / 播放暂停 / 下一首」，长歌名不拥挤，同时支持左右滑切歌、上滑展开播放页。
+- **我的页与曲库**：「全部曲库」内置「歌曲 / 专辑 / 歌手 / 目录」4 枚直达胶囊，右上角醒目「同步」按钮一键刷新本机与远程曲库；「我喜欢」「离线存储」「最近播放」与自建/导入（M3U / M3U8 / JSON）歌单统一体验。
 
-1. **云服务器转发（推荐，手机免 VPN）**：运行 `deploy/vps-oneclick.sh` 一键部署 `frps`（支持无域名直连或 Caddy 自动 HTTPS），再在存有音乐的 Windows 电脑运行 `deploy/pc-windows-oneclick.ps1` 一键安装启动 `Navidrome + frpc`（含开机静默自启）；
-2. **Tailscale 零服务器方案**：电脑与手机安装 [Tailscale](https://tailscale.com/) 组网后，直接在「星弦 → 我的 → 设置 → 远程曲库」添加 `http://100.x.y.z:4533`。
+### 播放引擎、声学工具与歌词
+- **AndroidX Media3 真后台播放**：`MediaSessionService` + `ExoPlayer`，完整支持锁屏/通知栏媒体卡片、来电与导航音频焦点、耳机/蓝牙断开自动暂停、线控切歌、无缝切歌与断点状态持久化。
+- **实时生效声学工具**：硬件 `AudioFX` 多频段均衡器与预设、硬件低音增强、PCM 零权限左右声道平衡、0.5×–2.0× 倍速播放、倒计时/播完本首停止睡眠定时。
+- **双语 LRC 歌词同步**：兼容 UTF-8 BOM / GBK、单行多时间戳、同时间戳双语翻译合并；支持内嵌/同目录 `.lrc`、OpenSubsonic 同步歌词与手动导入，滑动预览定位并点击跳转。
+
+### 远程曲库与可控离线缓存
+- **多协议曲库**：原生适配 **Navidrome / OpenSubsonic**（分页全量同步、收藏双向同步、在线同步歌词）与 **WebDAV**（`PROPFIND` 递归扫描、封面与同名 `.lrc` 匹配），支持本机 `MediaStore` 扫库与短音频/目录过滤。
+- **独立网络与转码音质**：各远程服务器独立保存 Wi-Fi / 移动网络音质偏好（`原始音质 / 320k / 192k / 128k`）；服务端未启用转码时可一键单首试播或记住始终用原始音质。
+- **可控离线缓存**：日常在线听歌**绝不静默偷跑缓存**；主动点击单曲或整张专辑缓存时，通知栏与「离线与存储」实时展示下载进度；支持**独立设置离线缓存音质（原始音质 / 320k / 192k / 128k）**，重缓存时自动清理旧码率副本，并可单独清理封面缓存。
 
 ---
 
-## 三、工程架构与核心依赖
+## 手机外网连接家里电脑曲库（一键部署）
 
-```text
-HiFi-Music-Android/
-├── core-music/                 # 纯 Kotlin/JVM 模块（35 项单元测试）
-│   ├── model/                  # Track 复合稳定键、真实音质分级、专辑/歌手分组、远程服务器配置
-│   ├── remote/                 # SubsonicProtocol (MD5 鉴权/转码/歌词) & WebDavProtocol (XML PROPFIND)
-│   ├── lyrics/                 # LrcParser (UTF-8 BOM / GBK / 多时间戳 / 双语合并 / 二分查找)
-│   ├── playlist/               # M3U / M3U8 / JSON 解析与导出
-│   ├── queue/                  # 队列状态机（顺序 / 循环 / 单曲 / Fisher-Yates 洗牌 / 插播 / 拖拽）
-│   └── library/                # 高音质优先去重、短音频与目录过滤、多字段搜索、RequestSequenceGuard
-├── app/                        # Android 原生应用（minSdk 26 / targetSdk 35 / compileSdk 37.1）
-│   ├── data/                   # AtomicFile 原子持久化、MediaStore 扫库、Navidrome & WebDAV 客户端
-│   ├── player/                 # MediaSessionService、AudioSpectrumProcessor、SimpleCache、AudioFX EQ
-│   ├── viewmodel/              # 单向不可变 StateFlow、离线预缓存、精细错误恢复
-│   └── ui/                     # Jetpack Compose Material 3 深色界面
-└── .github/workflows/
-    └── build-android.yml       # 自动单测 -> Android Lint -> 签名 Release APK -> Artifact / Tag Release
+仓库内置 **轻量云服务器 (`frps`) + Windows 电脑 (`Navidrome + FFmpeg + frpc`)** 一键脚本，手机在外面无需开 VPN 即可直连电脑曲库：选择「原始音质」直出原档，选择 `320 / 192 / 128 kbps` 时由 Navidrome 调用内置 FFmpeg 按需实时转码（缓存上限 100 MB，不额外占用整库空间）。
+
+完整说明与端口配置请查阅 **[deploy/README.md](deploy/README.md)**。
+
+```bash
+# 1) 在云服务器（Ubuntu/Debian）一键部署 FRP 转发服务端
+curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/luxiaozhouljt/XingXian-Android/main/deploy/vps-oneclick.sh -o vps-oneclick.sh && sudo bash vps-oneclick.sh --mirror https://gh-proxy.com/
 ```
 
-| 组件 | 版本 | 协议 |
+运行完成后，复制其输出的 PowerShell 命令在存音乐的 Windows 电脑上执行，即可自动装好 `Navidrome + FFmpeg + frpc` 并注册开机静默自启（也支持 `-FfmpegDir` 指定本机已有 FFmpeg 目录）。
+
+> 如已有内网穿透或 [Tailscale](https://tailscale.com/) 组网，直接在「星弦 → 我的 → 设置 → 远程曲库」添加 `http://<主机IP>:4533` 即可。
+
+---
+
+## 工程架构与技术栈
+
+```text
+XingXian-Android/
+├── core-music/                 # 纯 Kotlin/JVM 核心逻辑与单元测试模块
+│   ├── model/                  # Track 复合稳定键、真实音质分级、专辑/歌手分组、远程配置
+│   ├── remote/                 # SubsonicProtocol (MD5 鉴权/按需转码/歌词) & WebDavProtocol
+│   ├── lyrics/                 # LrcParser (UTF-8 BOM / GBK / 多时间戳 / 双语合并 / 二分查找)
+│   ├── playlist/               # M3U / M3U8 / JSON 解析与导入
+│   ├── queue/                  # 播放队列状态机（顺序 / 循环 / 单曲 / Fisher-Yates 洗牌 / 插播 / 拖拽）
+│   └── library/                # 高音质优先去重、过滤、多字段搜索、今日推荐、RequestSequenceGuard
+├── app/                        # Android 原生应用（minSdk 26 / targetSdk 35 / compileSdk 37.1）
+│   ├── data/                   # AtomicFile 拆分原子持久化、MediaStore 扫库、远程客户端
+│   ├── player/                 # MediaSessionService、声道平衡处理器、SimpleCache、AudioFX EQ、流恢复
+│   ├── viewmodel/              # 状态与高频进度流解耦、单向不可变 StateFlow、离线缓存任务管理
+│   └── ui/                     # Jetpack Compose Material 3 深色黑胶界面
+├── deploy/                     # 云服务器与 Windows 电脑远程曲库一键部署脚本 & Docker Compose
+├── releases/                   # 各版本更新日志
+└── .github/workflows/
+    └── build-android.yml       # 自动单测 -> Android Lint -> 固定密钥签名 APK -> SHA-256 -> Release
+```
+
+| 组件 | 版本 | 开源协议 |
 | :--- | :--- | :--- |
 | AndroidX Media3 (`exoplayer`, `session`, `datasource-okhttp`, `database`) | `1.11.2` | Apache-2.0 |
-| Jetpack Compose BOM / Coil 3 / SplashScreen | `2026.12.00` / `3.7.0` / `1.2.0` | Apache-2.0 |
+| Jetpack Compose BOM / Material 3 | `2026.12.00` | Apache-2.0 |
+| Coil 3 / SplashScreen / OkHttp | `3.7.0` / `1.2.0` / `5.5.1` | Apache-2.0 |
 | Kotlin / AGP / Gradle | `2.5.0` / `9.5.3` / `9.6.0` | Apache-2.0 |
 
 ---
 
-## 四、真机安装与开源协议
+## 下载安装与本地构建
 
-正式版从 [GitHub Releases](https://github.com/luxiaozhouljt/HiFi-Music-Android/releases) 下载对应的 APK 和 `.sha256` 文件，核对 SHA-256 后可在 Android 8.0 及以上设备安装。
+### 真机安装
+1. 前往 **[GitHub Releases](https://github.com/luxiaozhouljt/XingXian-Android/releases/latest)** 下载最新的 `XingXian-*-release.apk` 与 `.sha256` 校验文件；
+2. 核对 SHA-256 一致后，在 Android 8.0 及以上设备直接安装（所有正式版使用固定签名证书，支持保留数据直接覆盖升级）。
 
-本地运行 `./gradlew :app:assembleDebug` 可生成「星弦·测试」。测试包的应用 ID 带有 `.debug` 后缀，可与正式版共存。两个版本的设置、曲库索引和缓存各自独立。
+### 本地测试与构建
+```bash
+# 运行纯 Kotlin/JVM 核心单元测试
+./gradlew :core-music:test
+
+# 运行 Android Lint 与 Debug 测试包构建（包名带 .debug 后缀，应用名「星弦·测试」，可与正式版共存）
+./gradlew :app:lintRelease :app:assembleDebug
+```
+
+---
+
+## 开源协议
 
 本项目基于 [MIT License](LICENSE) 开源。

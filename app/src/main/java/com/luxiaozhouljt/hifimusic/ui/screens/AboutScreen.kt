@@ -48,7 +48,7 @@ import com.luxiaozhouljt.hifimusic.BuildConfig
 import com.luxiaozhouljt.hifimusic.R
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
 
-private const val SOURCE_REPOSITORY = "https://github.com/luxiaozhouljt/HiFi-Music-Android"
+private const val SOURCE_REPOSITORY = "https://github.com/luxiaozhouljt/XingXian-Android"
 
 private data class Upstream(val name: String, val contribution: String, val url: String)
 
