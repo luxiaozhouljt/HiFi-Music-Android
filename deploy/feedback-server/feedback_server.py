@@ -21,6 +21,7 @@ Capabilities:
      POST /admin/feedback/invites/revoke    - Revoke an invite code (alias: /admin/invites/revoke)
      POST /admin/feedback/invites/delete    - Delete an invite code (alias: /admin/invites/delete)
      POST /admin/feedback/invites/clear     - Clear used/expired/revoked or all invite codes (alias: /admin/invites/clear)
+     POST /admin/app/upload                 - Upload signed APK to FEEDBACK_DATA_DIR/downloads/ with SHA-256 verification
      POST /admin/app/latest                 - Publish/update latest Android release metadata (JSON or form)
 
 Environment variables:
@@ -54,6 +55,7 @@ Environment variables:
 
 import collections
 import datetime
+import hashlib
 import hmac
 import html
 import json
@@ -99,6 +101,8 @@ REGISTER_RATE_LIMIT_WINDOW = int(os.environ.get("REGISTER_RATE_LIMIT_WINDOW", "3
 
 MAX_PUBLIC_BODY_BYTES = 8192
 MAX_ADMIN_BODY_BYTES = 32768
+MAX_APK_UPLOAD_BYTES = 64 * 1024 * 1024
+KEEP_APKS_COUNT = max(int(os.environ.get("KEEP_APKS_COUNT", "3")), 1)
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 RESERVED_USERNAMES = {"admin", "administrator", "root", "system", "starchord", "navidrome", "support", "null", "undefined"}
 APK_NAME_PATTERN = re.compile(r"^[A-Za-z0-9._-]+\.apk$")
@@ -1007,6 +1011,10 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             self._handle_admin_invite_clear(query)
             return
 
+        if parsed.path == "/admin/app/upload":
+            self._handle_admin_upload_apk(query)
+            return
+
         if parsed.path == "/admin/app/latest":
             self._handle_admin_publish_release(query)
             return
@@ -1343,6 +1351,99 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             self._send_redirect(self._admin_redirect_url(query, data, anchor="invites"))
         else:
             self._send_json(200, {"ok": True, "deleted": deleted, "scope": scope})
+
+    def _handle_admin_upload_apk(self, query: dict) -> None:
+        if not self._is_admin(query):
+            self._send_json(401, {"ok": False, "message": "Unauthorized"})
+            return
+
+        filename = (query.get("filename") or [""])[0].strip()
+        if not filename:
+            filename = self.headers.get("X-Filename", "").strip()
+        if not APK_NAME_PATTERN.match(filename):
+            self._send_json(400, {"ok": False, "message": "Invalid APK filename"})
+            return
+
+        expected_sha = (query.get("sha256") or [""])[0].strip().lower()
+        if not expected_sha:
+            expected_sha = self.headers.get("X-Expected-SHA256", "").strip().lower()
+        if expected_sha and not re.match(r"^[0-9a-f]{64}$", expected_sha):
+            self._send_json(400, {"ok": False, "message": "Invalid expected sha256"})
+            return
+
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if length <= 0 or length > MAX_APK_UPLOAD_BYTES:
+            self._send_json(413, {"ok": False, "message": "APK size invalid or exceeds 64MB limit"})
+            return
+
+        allowed_root = os.path.realpath(DOWNLOADS_DIR)
+        target_path = os.path.realpath(os.path.join(DOWNLOADS_DIR, filename))
+        if not target_path.startswith(allowed_root + os.sep):
+            self._send_json(400, {"ok": False, "message": "Invalid target path"})
+            return
+
+        part_path = f"{target_path}.part.{secrets.token_hex(4)}"
+        hasher = hashlib.sha256()
+        remaining = length
+        written = 0
+        try:
+            with open(part_path, "wb") as out:
+                while remaining > 0:
+                    chunk = self.rfile.read(min(65536, remaining))
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    hasher.update(chunk)
+                    written += len(chunk)
+                    remaining -= len(chunk)
+            if written != length:
+                os.remove(part_path)
+                self._send_json(400, {"ok": False, "message": "Incomplete upload body"})
+                return
+
+            actual_sha = hasher.hexdigest()
+            if expected_sha and not hmac.compare_digest(actual_sha, expected_sha):
+                os.remove(part_path)
+                self._send_json(400, {"ok": False, "message": f"SHA-256 mismatch: expected {expected_sha}, got {actual_sha}"})
+                return
+
+            with _release_lock:
+                os.replace(part_path, target_path)
+                # Keep newest KEEP_APKS_COUNT APKs to avoid unbounded disk growth
+                apks = [
+                    os.path.join(DOWNLOADS_DIR, name)
+                    for name in os.listdir(DOWNLOADS_DIR)
+                    if APK_NAME_PATTERN.match(name) and os.path.isfile(os.path.join(DOWNLOADS_DIR, name))
+                ]
+                apks.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+                for stale in apks[KEEP_APKS_COUNT:]:
+                    if os.path.realpath(stale) != target_path:
+                        try:
+                            os.remove(stale)
+                        except OSError:
+                            pass
+        except Exception:
+            if os.path.exists(part_path):
+                try:
+                    os.remove(part_path)
+                except OSError:
+                    pass
+            self._send_json(500, {"ok": False, "message": "Failed to store APK"})
+            return
+
+        self._send_json(
+            200,
+            {
+                "ok": True,
+                "filename": filename,
+                "size": written,
+                "sha256": actual_sha,
+                "downloadPath": f"/downloads/{filename}",
+            },
+        )
 
     def _handle_admin_publish_release(self, query: dict) -> None:
         data, is_form, err_code, err_msg = self._read_post_data(MAX_ADMIN_BODY_BYTES)

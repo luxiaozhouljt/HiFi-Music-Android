@@ -87,5 +87,7 @@ powershell -ExecutionPolicy Bypass -File .\pc-windows-oneclick.ps1 -MusicFolder 
      - 查看、标为已处理、删除或清空反馈与缺歌记录；
      - **一键生成一次性 / 限次 / 限时邀请码**（带一键复制、作废与清理，注册失败绝不消耗次数；移除环境变量 `INVITE_CODE` 后即切换为纯一次性动态码模式）；
      - 查看或手动修改客户端版本更新推送配置。
-   - **GitHub Actions 自动推 Cloudflare R2 + 自动发版**：在 GitHub 仓库 Secrets 配置 `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET`、`R2_PUBLIC_BASE_URL` 与 `PORTAL_ADMIN_TOKEN` 后，每次推送 `v*` 标签（或在 Actions 页手动勾选 `publish_r2_update`）即自动上传签名 APK 至 R2 并自动调用 `/admin/app/latest` 推送至全部客户端。
+   - **GitHub Actions 自动上传 APK + 自动发版**：
+     - **免绑卡 1-Secret 模式（推荐）**：只需在 GitHub 仓库 Secrets 配置 `PORTAL_ADMIN_TOKEN`，每次推送 `v*` 标签（或手动触发勾选 `publish_update`）自动将签名 APK 上传至本机 `https://music.lumastar.top/downloads/`（带 SHA-256 校验，自动仅保留最近 3 个版本）并自动调用 `/admin/app/latest` 推送给全部客户端；
+     - **可选 Cloudflare R2 模式**：若额外配置 `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET`、`R2_PUBLIC_BASE_URL`，则自动优先上传至 R2。
    - 如使用 Cloudflare Tunnel，按路径转发 `/api/(feedback|client-config|register|app)`、`/admin/(feedback|app)` 与 `/downloads` 至 `http://127.0.0.1:4534`（保留根路径指向 `127.0.0.1:4533` Navidrome 网页端）。
