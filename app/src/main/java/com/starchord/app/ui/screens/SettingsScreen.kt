@@ -43,7 +43,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -60,7 +59,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.starchord.app.BuildConfig
@@ -73,14 +71,12 @@ import com.starchord.app.viewmodel.MusicUiState
 fun SettingsScreen(
     uiState: MusicUiState,
     notificationsEnabled: Boolean,
-    defaultFeedbackEndpoint: String,
     onBack: () -> Unit,
     onOpenRemoteServers: () -> Unit,
     onScanLocal: () -> Unit,
     onOpenScanFilters: () -> Unit,
     onConfigureNotifications: () -> Unit,
     onSubmitFeedback: (
-        endpointUrl: String,
         category: FeedbackCategory,
         title: String,
         detail: String,
@@ -163,11 +159,10 @@ fun SettingsScreen(
 
     if (showFeedback) {
         FeedbackSheet(
-            defaultEndpoint = defaultFeedbackEndpoint,
             isSubmitting = uiState.isSubmittingFeedback,
             onDismiss = { showFeedback = false },
-            onSubmit = { endpoint, category, title, detail, contact, includeCtx ->
-                onSubmitFeedback(endpoint, category, title, detail, contact, includeCtx) { res ->
+            onSubmit = { category, title, detail, contact, includeCtx ->
+                onSubmitFeedback(category, title, detail, contact, includeCtx) { res ->
                     if (res.ok) showFeedback = false
                 }
             }
@@ -329,11 +324,9 @@ private fun LocalScanSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FeedbackSheet(
-    defaultEndpoint: String,
     isSubmitting: Boolean,
     onDismiss: () -> Unit,
     onSubmit: (
-        endpointUrl: String,
         category: FeedbackCategory,
         title: String,
         detail: String,
@@ -348,10 +341,8 @@ private fun FeedbackSheet(
     var songNote by rememberSaveable { mutableStateOf("") }
     var contact by rememberSaveable { mutableStateOf("") }
     var includeContext by rememberSaveable { mutableStateOf(true) }
-    var endpointUrl by rememberSaveable(defaultEndpoint) { mutableStateOf(defaultEndpoint) }
-    var showEndpointEditor by rememberSaveable { mutableStateOf(defaultEndpoint.isBlank()) }
 
-    val canSubmit = !isSubmitting && endpointUrl.isNotBlank() && when (category) {
+    val canSubmit = !isSubmitting && when (category) {
         FeedbackCategory.BUG -> bugDetail.trim().length >= 3
         FeedbackCategory.MISSING_SONG -> songTitle.trim().isNotEmpty()
     }
@@ -471,50 +462,6 @@ private fun FeedbackSheet(
                 )
             }
 
-            // Collapsible feedback endpoint bar (auto-derived from server domain, editable for custom VPS)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(VinylColors.ElevatedCard)
-                    .clickable { showEndpointEditor = !showEndpointEditor }
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "接收接口",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = VinylColors.SecondaryInk
-                    )
-                    Text(
-                        text = endpointUrl.ifBlank { "尚未设置，点击填写反馈接口地址" },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (endpointUrl.isBlank()) VinylColors.Rose else VinylColors.Ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                TextButton(
-                    onClick = { showEndpointEditor = !showEndpointEditor },
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                ) {
-                    Text(if (showEndpointEditor) "收起" else "修改")
-                }
-            }
-
-            if (showEndpointEditor) {
-                OutlinedTextField(
-                    value = endpointUrl,
-                    onValueChange = { endpointUrl = it },
-                    label = { Text("VPS 反馈接口地址") },
-                    placeholder = { Text("https://music.你的域名.com/api/feedback") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
             Button(
                 onClick = {
                     val titleText = when (category) {
@@ -532,7 +479,6 @@ private fun FeedbackSheet(
                         }
                     }
                     onSubmit(
-                        endpointUrl.trim(),
                         category,
                         titleText,
                         detailText,

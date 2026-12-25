@@ -1611,13 +1611,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(bannerMessage = null) }
     }
 
-    fun resolveDefaultFeedbackEndpoint(): String {
-        val state = _uiState.value
-        return FeedbackClient.resolveDefaultEndpoint(state.feedbackEndpointUrl, state.remoteServers)
-    }
-
     fun submitFeedback(
-        endpointUrl: String,
         category: FeedbackCategory,
         title: String,
         detail: String,
@@ -1626,16 +1620,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         onResult: (FeedbackSubmitResult) -> Unit
     ) {
         if (_uiState.value.isSubmittingFeedback) return
-        val normalizedEndpoint = FeedbackClient.normalizeEndpointUrl(endpointUrl)
         viewModelScope.launch {
             _uiState.update { it.copy(isSubmittingFeedback = true) }
             try {
-                if (normalizedEndpoint.isNotEmpty() && normalizedEndpoint != _uiState.value.feedbackEndpointUrl) {
-                    mutateAndSaveLightState { it.copy(feedbackEndpointUrl = normalizedEndpoint) }
-                    _uiState.update { it.copy(feedbackEndpointUrl = normalizedEndpoint) }
-                }
                 val result = FeedbackClient.submit(
-                    endpointUrl = normalizedEndpoint,
                     category = category,
                     title = title,
                     detail = detail,

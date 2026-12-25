@@ -41,12 +41,12 @@ android {
         applicationId = "com.starchord.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "4.6.0"
+        versionCode = 19
+        versionName = "4.6.1"
 
         val fixedFeedbackUrl = (project.findProperty("starchord.defaultFeedbackUrl") as? String
             ?: System.getenv("STARCHORD_DEFAULT_FEEDBACK_URL")
-            ?: "").replace("\"", "\\\"")
+            ?: "https://music.lumastar.top/api/feedback").replace("\"", "\\\"")
         buildConfigField("String", "DEFAULT_FEEDBACK_URL", "\"$fixedFeedbackUrl\"")
 
         vectorDrawables {
