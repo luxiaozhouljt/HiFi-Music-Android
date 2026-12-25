@@ -355,9 +355,9 @@ private fun DiscoveryFeed(
     ) {
         item(key = "featured") {
             Row(
-                Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 10.dp),
+                Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
             ) {
                 Text(
                     "$greeting，今天",
@@ -371,7 +371,7 @@ private fun DiscoveryFeed(
                     color = VinylColors.TileInk,
                     modifier = Modifier.rotate(-2.5f)
                         .background(Brush.horizontalGradient(listOf(Color(0xFFFFBD75), VinylColors.Rose)), RoundedCornerShape(8.dp))
-                        .padding(start = 6.dp, end = 3.dp, top = 1.dp, bottom = 1.dp)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
                 )
             }
             DiscoveryCards(albums, onOpenAlbum) {

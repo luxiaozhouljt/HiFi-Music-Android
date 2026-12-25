@@ -240,6 +240,7 @@ private fun StarChordApp(
                     PlaybackServiceBridge.requestNotificationRefresh()
                 }
                 viewModel.ensureDailyPicksForToday()
+                viewModel.autoSyncRemoteServers(force = false)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -569,7 +570,7 @@ private fun StarChordApp(
                             onRegisterBuiltInCloud = viewModel::registerBuiltInCloud,
                             onSaveServer = { cfg, autoSync -> viewModel.saveRemoteServer(cfg, autoSync) },
                             onDeleteServer = viewModel::deleteRemoteServer,
-                            onSyncServer = viewModel::syncRemoteServer,
+                            onSyncServer = { serverId -> viewModel.syncRemoteServer(serverId) },
                             onTestServer = viewModel::testRemoteServer
                         )
 

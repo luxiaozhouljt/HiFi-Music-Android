@@ -216,6 +216,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var isInternalMediaSync = false
     private var lastSavedPosMs = 0L
     private var transcodeSeekOffsetMs = 0L
+    private var lastAutoSyncAtMs = 0L
     private var queueOnWifi: Boolean? = null
     private val connectivity = app.getSystemService(ConnectivityManager::class.java)
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -522,11 +523,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (LocalMusicScanner.hasAudioPermission(app)) {
                 scanLocalLibrary(showFeedback = false)
             }
-            saved.remoteServers.filter { it.enabled }.forEach { srv ->
-                launch {
-                    val res = RemoteLibraryClient.testConnection(srv)
-                    _uiState.update { st -> st.copy(serverStatuses = st.serverStatuses + (srv.id to res)) }
-                }
+            if (saved.remoteServers.any { it.enabled }) {
+                autoSyncRemoteServers(force = true)
             }
 
             // Refresh dynamic cloud library address & registration flags in background
@@ -697,8 +695,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         enabledServers.forEach { syncRemoteServer(it.id) }
     }
 
-    fun syncRemoteServer(serverId: String) {
+    fun autoSyncRemoteServers(force: Boolean = false) {
+        val enabledServers = _uiState.value.remoteServers.filter { it.enabled }
+        if (enabledServers.isEmpty()) return
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastAutoSyncAtMs) < AUTO_SYNC_RESUME_COOLDOWN_MS) return
+        lastAutoSyncAtMs = now
+        enabledServers.forEach { syncRemoteServer(it.id, silent = true) }
+    }
+
+    fun syncRemoteServer(serverId: String, silent: Boolean = false) {
         val server = _uiState.value.remoteServers.firstOrNull { it.id == serverId } ?: return
+        if (silent && serverId in _uiState.value.syncingServerIds) return
+        lastAutoSyncAtMs = System.currentTimeMillis()
         val guard = remoteSyncGuards.getOrPut(serverId) { RequestSequenceGuard() }
         val token = guard.nextToken()
         viewModelScope.launch {
@@ -713,7 +722,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val test = RemoteLibraryClient.testConnection(server)
                 _uiState.update { it.copy(serverStatuses = it.serverStatuses + (serverId to test)) }
                 if (!test.ok) {
-                    _uiState.update { it.copy(bannerMessage = "连接「${server.name}」失败：${test.detail}") }
+                    if (!silent) {
+                        _uiState.update { it.copy(bannerMessage = "连接「${server.name}」失败：${test.detail}") }
+                    }
                     return@launch
                 }
 
@@ -728,26 +739,42 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (!guard.isCurrent(token)) return@launch
 
+                val currentFavs = _uiState.value.favoriteKeys
                 var mergedFavorites: Set<String>? = null
                 if (serverStarredIds != null) {
                     val updatedFavs = TrackLibraryEngine.mergeServerStarredFavorites(
-                        currentFavorites = _uiState.value.favoriteKeys,
+                        currentFavorites = currentFavs,
                         serverId = serverId,
                         serverStarredSongIds = serverStarredIds
                     )
-                    mutateAndSaveLightState { it.copy(favoriteKeys = updatedFavs) }
-                    mergedFavorites = updatedFavs
+                    if (updatedFavs != currentFavs) {
+                        mutateAndSaveLightState { it.copy(favoriteKeys = updatedFavs) }
+                        mergedFavorites = updatedFavs
+                    }
+                }
+
+                val prevServerTracks = _uiState.value.remoteTracks.filter { it.remoteServerId == serverId }
+                val prevKeys = prevServerTracks.map { it.stableKey }.toSet()
+                val addedCount = fetched.count { it.stableKey !in prevKeys }
+                val catalogChanged = prevServerTracks != fetched
+
+                if (silent && !catalogChanged && mergedFavorites == null) {
+                    return@launch
                 }
 
                 val otherServersTracks = _uiState.value.remoteTracks.filterNot { it.remoteServerId == serverId }
                 val combinedRemote = TrackLibraryEngine.deduplicate(fetched + otherServersTracks)
 
-                stateRepo.saveRemoteCatalog(combinedRemote)
+                if (catalogChanged) {
+                    stateRepo.saveRemoteCatalog(combinedRemote)
+                }
 
-                val syncSummary = if (serverStarredIds != null && serverStarredIds.isNotEmpty()) {
-                    "已同步「${server.name}」：${fetched.size} 首曲目 · ${serverStarredIds.size} 首红心"
-                } else {
-                    "已同步「${server.name}」：共 ${fetched.size} 首曲目"
+                val syncSummary = when {
+                    silent -> if (addedCount > 0) "已自动同步：新增 $addedCount 首曲目" else null
+                    serverStarredIds != null && serverStarredIds.isNotEmpty() ->
+                        "已同步「${server.name}」：${fetched.size} 首曲目 · ${serverStarredIds.size} 首红心"
+                    else ->
+                        "已同步「${server.name}」：共 ${fetched.size} 首曲目"
                 }
 
                 rebuildCombinedLibrary(
@@ -756,8 +783,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     message = syncSummary
                 )
             } catch (t: Throwable) {
-                _uiState.update {
-                    it.copy(bannerMessage = "同步「${server.name}」失败：${t.localizedMessage ?: "网络异常"}")
+                if (!silent) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "同步「${server.name}」失败：${t.localizedMessage ?: "网络异常"}")
+                    }
                 }
             } finally {
                 _uiState.update { it.copy(syncingServerIds = it.syncingServerIds - serverId) }
@@ -2519,5 +2548,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         mediaController?.release()
         mediaController = null
         super.onCleared()
+    }
+
+    companion object {
+        private const val AUTO_SYNC_RESUME_COOLDOWN_MS = 60_000L
     }
 }
