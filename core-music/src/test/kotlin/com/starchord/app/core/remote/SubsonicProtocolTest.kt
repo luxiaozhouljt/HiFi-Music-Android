@@ -262,4 +262,49 @@ class SubsonicProtocolTest {
         assertTrue(saverUrl.contains("maxBitRate=128"))
         assertEquals("mp3_128", SubsonicProtocol.buildVariantKeyForPolicy(CellularBitratePolicy.SAVER_128))
     }
+
+    @Test
+    fun `parses starred2 song IDs and returns null on server error to avoid wiping local favorites`() {
+        val starredJson = """
+            {
+              "subsonic-response": {
+                "status": "ok",
+                "starred2": {
+                  "song": [
+                    {"id": "s10", "title": "稻香"},
+                    {"id": "s20", "title": "七里香"}
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+        assertEquals(setOf("s10", "s20"), SubsonicProtocol.parseStarredSongIds(starredJson))
+
+        val emptyOkJson = """{"subsonic-response":{"status":"ok","starred2":{}}}"""
+        assertEquals(emptySet<String>(), SubsonicProtocol.parseStarredSongIds(emptyOkJson))
+
+        val failedJson = """{"subsonic-response":{"status":"failed","error":{"code":40,"message":"Auth error"}}}"""
+        assertEquals(null, SubsonicProtocol.parseStarredSongIds(failedJson))
+        assertEquals(null, SubsonicProtocol.parseStarredSongIds("not-json"))
+    }
+
+    @Test
+    fun `extracts genre and playCount from Navidrome song metadata`() {
+        val json = """
+            {
+              "subsonic-response": {
+                "status": "ok",
+                "searchResult3": {
+                  "song": [
+                    {"id": "g1", "title": "晴天", "artist": "周杰伦", "genre": "Mandopop", "playCount": 14, "year": 2003}
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+        val track = SubsonicProtocol.parseSearchSongs(json, server, isOnWifi = true).single()
+        assertEquals("Mandopop", track.genre)
+        assertEquals(14, track.playCount)
+        assertEquals(2003, track.year)
+    }
 }

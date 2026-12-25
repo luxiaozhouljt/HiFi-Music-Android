@@ -41,8 +41,8 @@ android {
         applicationId = "com.starchord.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "4.4.0"
+        versionCode = 17
+        versionName = "4.5.0"
 
         vectorDrawables {
             useSupportLibrary = true

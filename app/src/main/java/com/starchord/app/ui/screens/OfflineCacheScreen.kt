@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.starchord.app.core.model.CellularBitratePolicy
+import com.starchord.app.core.model.OfflineCacheLimitPolicy
 import com.starchord.app.core.model.Track
 import com.starchord.app.ui.components.RoundIconButton
 import com.starchord.app.ui.components.TrackRowItem
@@ -70,6 +72,7 @@ fun OfflineCacheScreen(
     onToggleFavorite: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     onSelectOfflineQuality: (CellularBitratePolicy) -> Unit,
+    onSelectOfflineLimit: (OfflineCacheLimitPolicy) -> Unit,
     onClearCovers: () -> Unit,
     onCancelPreCache: () -> Unit,
     onRemoveCachedTrack: (Track) -> Unit,
@@ -139,8 +142,13 @@ fun OfflineCacheScreen(
                         fontFamily = FontFamily.Serif,
                         color = VinylColors.Ink
                     )
+                    val limitText = if (uiState.offlineCacheLimit == OfflineCacheLimitPolicy.UNLIMITED) {
+                        "上限不限"
+                    } else {
+                        "上限 ${uiState.offlineCacheLimit.label}"
+                    }
                     Text(
-                        text = "${cachedTracks.size} 首 · ${formatBytesMb(uiState.cacheStats.audioCacheBytes)}",
+                        text = "${cachedTracks.size} 首 · ${formatBytesMb(uiState.cacheStats.audioCacheBytes)} · $limitText",
                         style = MaterialTheme.typography.labelMedium,
                         color = VinylColors.SecondaryInk
                     )
@@ -223,6 +231,61 @@ fun OfflineCacheScreen(
                                 "下载远程曲库原始无损文件，对后续新缓存生效"
                             } else {
                                 "按 ${selectedPolicy.bitrateKbps} kbps 转码缓存以节省空间，对后续新缓存生效"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VinylColors.SecondaryInk
+                        )
+
+                        HorizontalDivider(color = VinylColors.SubtleDivider, thickness = 0.6.dp)
+
+                        val selectedLimit = uiState.offlineCacheLimit
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "缓存容量上限",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = VinylColors.Ink
+                            )
+                            Text(
+                                text = selectedLimit.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = VinylColors.Accent
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OfflineCacheLimitPolicy.entries.forEach { limitPolicy ->
+                                val active = limitPolicy == selectedLimit
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(CircleShape)
+                                        .background(if (active) VinylColors.Accent else VinylColors.ElevatedCard)
+                                        .clickable { onSelectOfflineLimit(limitPolicy) }
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = limitPolicy.label,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (active) VinylColors.OnAccent else VinylColors.SecondaryInk,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = if (selectedLimit == OfflineCacheLimitPolicy.UNLIMITED) {
+                                "不自动清理已手动缓存的离线歌曲，适合囤无损专辑"
+                            } else {
+                                "超过 ${selectedLimit.label} 后，新缓存时自动释放最早的离线曲目"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = VinylColors.SecondaryInk

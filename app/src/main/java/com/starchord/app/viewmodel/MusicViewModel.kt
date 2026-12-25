@@ -24,10 +24,12 @@ import com.starchord.app.core.lyrics.LrcParser
 import com.starchord.app.core.model.AlbumGroup
 import com.starchord.app.core.model.ArtistGroup
 import com.starchord.app.core.model.CellularBitratePolicy
+import com.starchord.app.core.model.OfflineCacheLimitPolicy
 import com.starchord.app.core.model.ParsedLyrics
 import com.starchord.app.core.model.PlaybackMode
 import com.starchord.app.core.model.QueueState
 import com.starchord.app.core.model.RemoteServerConfig
+import com.starchord.app.core.model.RemoteServerType
 import com.starchord.app.core.model.Track
 import com.starchord.app.core.model.TrackSourceType
 import com.starchord.app.core.model.UserPlaylist
@@ -45,7 +47,9 @@ import com.starchord.app.player.EqualizerUiState
 import com.starchord.app.player.HardwareEqualizerManager
 import com.starchord.app.player.LiveDecodedAudioMeta
 import com.starchord.app.player.ONLINE_TRANSCODE
-import com.starchord.app.player.OfflineCacheNotificationHelper
+import com.starchord.app.player.OfflineDownloadEvent
+import com.starchord.app.player.OfflineDownloadManager
+import com.starchord.app.player.OfflineDownloadProgress
 import com.starchord.app.player.OriginalQualityOffer
 import com.starchord.app.player.PlaybackServiceBridge
 import com.starchord.app.player.SleepTimerMode
@@ -63,9 +67,9 @@ import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
 
 enum class PlaybackErrorCategory {
     NETWORK_OR_MISSING,
@@ -80,21 +84,7 @@ data class PlaybackErrorUi(
     val trackKey: String?
 )
 
-data class OfflinePreCacheProgress(
-    val active: Boolean = false,
-    val label: String = "",
-    val completed: Int = 0,
-    val total: Int = 0,
-    val currentTrackTitle: String = "",
-    val currentTrackKey: String? = null,
-    val currentTrackArtist: String = "",
-    val currentTrackPercent: Int = 0,
-    val overallPercent: Int = 0,
-    val bytesCached: Long = 0L,
-    val totalBytes: Long = 0L,
-    val trackKeys: Set<String> = emptySet(),
-    val pendingTracks: List<Track> = emptyList()
-)
+typealias OfflinePreCacheProgress = OfflineDownloadProgress
 
 data class PlaybackProgressState(
     val positionMs: Long = 0L,
@@ -113,6 +103,7 @@ data class MusicUiState(
     val recentTrackKeys: List<String> = emptyList(),
     val favoriteTracks: List<Track> = emptyList(),
     val recentTracks: List<Track> = emptyList(),
+    val dailyPicks: List<Track> = emptyList(),
     val allDiscoveredFolders: List<String> = emptyList(),
 
     val hasLocalPermission: Boolean = false,
@@ -149,6 +140,7 @@ data class MusicUiState(
     val cacheStats: CacheStats = CacheStats(),
     val cachedTrackKeys: Set<String> = emptySet(),
     val offlineCacheQuality: CellularBitratePolicy = CellularBitratePolicy.RAW_LOSSLESS,
+    val offlineCacheLimit: OfflineCacheLimitPolicy = OfflineCacheLimitPolicy.GB_2,
     val preCacheProgress: OfflinePreCacheProgress = OfflinePreCacheProgress(),
     val isClearingCache: Boolean = false,
 
@@ -182,8 +174,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var lyricJob: Job? = null
     private var progressJob: Job? = null
     private var eqSaveJob: Job? = null
-    private var preCacheJob: Job? = null
-    private var preCacheCancelFlag = AtomicBoolean(false)
+    private var dailyPickDaySeed: Long = 0L
+    private var dailyBatchOffset: Int = 0
+    private var dailyPickKeys: List<String> = emptyList()
 
     private var mediaController: MediaController? = null
     private var persistedCache = PersistedAppState()
@@ -283,11 +276,56 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(stereoBalance = bal) }
             }
         }
+        viewModelScope.launch {
+            OfflineDownloadManager.progress.collect { dlProgress ->
+                _uiState.update { it.copy(preCacheProgress = dlProgress) }
+            }
+        }
+        viewModelScope.launch {
+            OfflineDownloadManager.events.collect { event ->
+                when (event) {
+                    is OfflineDownloadEvent.TrackCached -> {
+                        val nextExplicit = persistedCache.explicitOfflineTrackKeys + event.trackKey
+                        persistedCache = persistedCache.copy(explicitOfflineTrackKeys = nextExplicit)
+                        val updatedCachedKeys = withContext(Dispatchers.IO) {
+                            AudioCacheHolder.findCachedTrackKeys(app, _uiState.value.allTracks, nextExplicit)
+                        }
+                        val stats = AudioCacheHolder.computeCacheStats(app)
+                        _uiState.update { cur ->
+                            cur.copy(cachedTrackKeys = updatedCachedKeys, cacheStats = stats)
+                        }
+                    }
+                    is OfflineDownloadEvent.BatchFinished -> {
+                        val cachedKeys = withContext(Dispatchers.IO) {
+                            AudioCacheHolder.findCachedTrackKeys(
+                                app,
+                                _uiState.value.allTracks,
+                                persistedCache.explicitOfflineTrackKeys
+                            )
+                        }
+                        val stats = AudioCacheHolder.computeCacheStats(app)
+                        val msg = if (event.canceled) {
+                            "已取消离线缓存"
+                        } else {
+                            "离线缓存完成「${event.label}」：${event.succeededCount} / ${event.totalCount} 首"
+                        }
+                        _uiState.update { cur ->
+                            cur.copy(
+                                cachedTrackKeys = cachedKeys,
+                                cacheStats = stats,
+                                bannerMessage = msg
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun initializeAppAndPlayer() {
         viewModelScope.launch {
             val saved = stateRepo.load()
+            AudioCacheHolder.configureCacheLimit(saved.offlineCacheLimit)
             RemoteAuthRegistry.updateServers(saved.remoteServers)
 
             HardwareEqualizerManager.configureSavedSettings(
@@ -391,6 +429,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val typedFavTracks = initialDerived[3] as List<Track>
             @Suppress("UNCHECKED_CAST")
             val typedRecentTracks = initialDerived[4] as List<Track>
+            val initialDailyPicks = resolveOrBuildDailyPicks(
+                merged = merged,
+                trackMap = typedTrackMap,
+                recentKeys = migratedRecents,
+                favoriteKeys = migratedFavs,
+                playlists = migratedPlaylists,
+                forceRefresh = false
+            )
 
             _playbackProgress.value = PlaybackProgressState(
                 positionMs = initialPos,
@@ -411,6 +457,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     recentTrackKeys = migratedRecents,
                     favoriteTracks = typedFavTracks,
                     recentTracks = typedRecentTracks,
+                    dailyPicks = initialDailyPicks,
                     queueState = initialQueue,
                     playbackSpeed = saved.playbackSpeed.coerceIn(0.5f, 2.0f),
                     favoriteKeys = migratedFavs,
@@ -419,6 +466,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     excludedFolders = saved.excludedFolders,
                     cachedTrackKeys = cachedKeys,
                     offlineCacheQuality = saved.offlineCacheQuality,
+                    offlineCacheLimit = saved.offlineCacheLimit,
                     stereoBalance = saved.stereoBalance.coerceIn(-1f, 1f),
                     isOnWifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
                 )
@@ -612,14 +660,40 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val fetched = RemoteLibraryClient.syncServerTracks(server, isOnWifi = onWifi)
                 if (!guard.isCurrent(token)) return@launch
 
+                // Bidirectional Navidrome starred favorites pull: restore server-side hearts cleanly
+                val serverStarredIds = if (server.type == RemoteServerType.NAVIDROME_SUBSONIC) {
+                    RemoteLibraryClient.fetchNavidromeStarredIds(server)
+                } else {
+                    null
+                }
+                if (!guard.isCurrent(token)) return@launch
+
+                var mergedFavorites: Set<String>? = null
+                if (serverStarredIds != null) {
+                    val updatedFavs = TrackLibraryEngine.mergeServerStarredFavorites(
+                        currentFavorites = _uiState.value.favoriteKeys,
+                        serverId = serverId,
+                        serverStarredSongIds = serverStarredIds
+                    )
+                    mutateAndSaveLightState { it.copy(favoriteKeys = updatedFavs) }
+                    mergedFavorites = updatedFavs
+                }
+
                 val otherServersTracks = _uiState.value.remoteTracks.filterNot { it.remoteServerId == serverId }
                 val combinedRemote = TrackLibraryEngine.deduplicate(fetched + otherServersTracks)
 
                 stateRepo.saveRemoteCatalog(combinedRemote)
 
+                val syncSummary = if (serverStarredIds != null && serverStarredIds.isNotEmpty()) {
+                    "已同步「${server.name}」：${fetched.size} 首曲目 · ${serverStarredIds.size} 首红心"
+                } else {
+                    "已同步「${server.name}」：共 ${fetched.size} 首曲目"
+                }
+
                 rebuildCombinedLibrary(
                     newRemoteTracks = combinedRemote,
-                    message = "已同步「${server.name}」：共 ${fetched.size} 首曲目"
+                    newFavoriteKeys = mergedFavorites,
+                    message = syncSummary
                 )
             } catch (t: Throwable) {
                 _uiState.update {
@@ -641,148 +715,30 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(bannerMessage = "当前曲目为本地文件，无需缓存") }
             return
         }
-        val targetKeys = remoteOnly.map { it.stableKey }.toSet()
-        val cancelFlag = AtomicBoolean(false)
-        val previousJob = preCacheJob
-        preCacheCancelFlag = cancelFlag
-
-        preCacheJob = viewModelScope.launch {
-            val onWifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
-            val firstTrack = remoteOnly.first()
-            _uiState.update {
-                it.copy(
-                    isOnWifi = onWifi,
-                    bannerMessage = if (remoteOnly.size == 1) "开始离线缓存：$label" else "开始离线缓存「$label」（${remoteOnly.size} 首）",
-                    preCacheProgress = OfflinePreCacheProgress(
-                        active = true,
-                        label = label,
-                        completed = 0,
-                        total = remoteOnly.size,
-                        currentTrackTitle = firstTrack.title,
-                        currentTrackKey = firstTrack.stableKey,
-                        currentTrackArtist = firstTrack.artist,
-                        currentTrackPercent = 0,
-                        overallPercent = 0,
-                        bytesCached = 0L,
-                        totalBytes = 0L,
-                        trackKeys = targetKeys,
-                        pendingTracks = remoteOnly
-                    )
-                )
-            }
-            OfflineCacheNotificationHelper.showProgress(
-                context = app,
-                currentTrackTitle = firstTrack.title,
-                completedTracks = 0,
-                totalTracks = remoteOnly.size,
-                currentTrackPercent = 0,
-                overallPercent = 0,
-                bytesCached = 0L,
-                totalBytes = 0L
+        val state = _uiState.value
+        val started = OfflineDownloadManager.enqueue(
+            context = app,
+            label = label,
+            tracks = remoteOnly,
+            servers = state.remoteServers,
+            offlineQuality = state.offlineCacheQuality
+        )
+        if (!started) {
+            _uiState.update { it.copy(bannerMessage = "可在「我的 → 离线与存储」查看进度") }
+            return
+        }
+        val onWifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
+        _uiState.update {
+            it.copy(
+                isOnWifi = onWifi,
+                bannerMessage = if (remoteOnly.size == 1) "开始离线缓存：$label" else "开始离线缓存「$label」（${remoteOnly.size} 首）"
             )
-            try {
-                previousJob?.join()
-                val okCount = AudioCacheHolder.preCacheTracks(
-                    context = app,
-                    tracks = remoteOnly,
-                    servers = _uiState.value.remoteServers,
-                    offlineQuality = _uiState.value.offlineCacheQuality,
-                    cancelFlag = cancelFlag,
-                    onProgress = { upd ->
-                        if (!cancelFlag.get()) {
-                            _uiState.update { cur ->
-                                cur.copy(
-                                    preCacheProgress = cur.preCacheProgress.copy(
-                                        active = true,
-                                        completed = upd.completedTracks,
-                                        total = upd.totalTracks,
-                                        currentTrackTitle = upd.currentTrack.title,
-                                        currentTrackKey = upd.currentTrack.stableKey,
-                                        pendingTracks = remoteOnly.subList(upd.completedTracks, remoteOnly.size),
-                                        currentTrackArtist = upd.currentTrack.artist,
-                                        currentTrackPercent = upd.currentTrackPercent,
-                                        overallPercent = upd.overallPercent,
-                                        bytesCached = upd.bytesCached,
-                                        totalBytes = upd.totalBytes
-                                    )
-                                )
-                            }
-                            OfflineCacheNotificationHelper.showProgress(
-                                context = app,
-                                currentTrackTitle = upd.currentTrack.title,
-                                completedTracks = upd.completedTracks,
-                                totalTracks = upd.totalTracks,
-                                currentTrackPercent = upd.currentTrackPercent,
-                                overallPercent = upd.overallPercent,
-                                bytesCached = upd.bytesCached,
-                                totalBytes = upd.totalBytes
-                            )
-                        }
-                    },
-                    onTrackSucceeded = { finishedTrack ->
-                        withContext(Dispatchers.Main.immediate) {
-                            val nextExplicit = persistedCache.explicitOfflineTrackKeys + finishedTrack.stableKey
-                            mutateAndSaveLightState { it.copy(explicitOfflineTrackKeys = nextExplicit) }
-                            val updatedCachedKeys = withContext(Dispatchers.IO) {
-                                AudioCacheHolder.findCachedTrackKeys(app, _uiState.value.allTracks, nextExplicit)
-                            }
-                            val stats = AudioCacheHolder.computeCacheStats(app)
-                            _uiState.update { cur ->
-                                cur.copy(
-                                    cachedTrackKeys = updatedCachedKeys,
-                                    cacheStats = stats
-                                )
-                            }
-                        }
-                    }
-                )
-                val cachedKeys = withContext(Dispatchers.IO) {
-                    AudioCacheHolder.findCachedTrackKeys(
-                        app,
-                        _uiState.value.allTracks,
-                        persistedCache.explicitOfflineTrackKeys
-                    )
-                }
-                val stats = AudioCacheHolder.computeCacheStats(app)
-                if (cancelFlag.get()) {
-                    OfflineCacheNotificationHelper.cancel(app)
-                    _uiState.update {
-                        it.copy(
-                            cachedTrackKeys = cachedKeys,
-                            cacheStats = stats,
-                            bannerMessage = "已取消离线缓存"
-                        )
-                    }
-                } else {
-                    OfflineCacheNotificationHelper.showCompleted(app, label, okCount, remoteOnly.size)
-                    _uiState.update {
-                        it.copy(
-                            cachedTrackKeys = cachedKeys,
-                            cacheStats = stats,
-                            bannerMessage = "离线缓存完成「$label」：$okCount / ${remoteOnly.size} 首"
-                        )
-                    }
-                }
-            } finally {
-                if (preCacheCancelFlag === cancelFlag) {
-                    _uiState.update { it.copy(preCacheProgress = OfflinePreCacheProgress()) }
-                    preCacheJob = null
-                }
-            }
         }
     }
 
     fun cancelPreCache() {
         if (!_uiState.value.preCacheProgress.active) return
-        preCacheCancelFlag.set(true)
-        preCacheJob?.cancel()
-        OfflineCacheNotificationHelper.cancel(app)
-        _uiState.update {
-            it.copy(
-                preCacheProgress = OfflinePreCacheProgress(),
-                bannerMessage = "已取消离线缓存"
-            )
-        }
+        OfflineDownloadManager.cancel(app)
     }
 
     fun setOfflineCacheQuality(policy: CellularBitratePolicy) {
@@ -796,6 +752,58 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             mutateAndSaveLightState { it.copy(offlineCacheQuality = policy) }
+        }
+    }
+
+    fun setOfflineCacheLimit(policy: OfflineCacheLimitPolicy) {
+        if (_uiState.value.offlineCacheLimit == policy) return
+        AudioCacheHolder.configureCacheLimit(policy)
+        _uiState.update {
+            it.copy(
+                offlineCacheLimit = policy,
+                bannerMessage = "离线缓存上限已设为：${policy.label}"
+            )
+        }
+        viewModelScope.launch {
+            mutateAndSaveLightState { it.copy(offlineCacheLimit = policy) }
+        }
+    }
+
+    fun refreshDailyPicks() {
+        val state = _uiState.value
+        if (state.allTracks.isEmpty()) return
+        viewModelScope.launch {
+            val nextPicks = withContext(Dispatchers.Default) {
+                resolveOrBuildDailyPicks(
+                    merged = state.allTracks,
+                    trackMap = state.trackByKey,
+                    recentKeys = state.recentTrackKeys,
+                    favoriteKeys = state.favoriteKeys,
+                    playlists = state.playlists,
+                    forceRefresh = true
+                )
+            }
+            _uiState.update { it.copy(dailyPicks = nextPicks) }
+        }
+    }
+
+    fun ensureDailyPicksForToday() {
+        val state = _uiState.value
+        if (state.allTracks.isEmpty()) return
+        val today = LocalDate.now().toEpochDay()
+        if (dailyPickDaySeed == today && state.dailyPicks.isNotEmpty()) return
+        viewModelScope.launch {
+            val picks = withContext(Dispatchers.Default) {
+                resolveOrBuildDailyPicks(
+                    merged = state.allTracks,
+                    trackMap = state.trackByKey,
+                    recentKeys = state.recentTrackKeys,
+                    favoriteKeys = state.favoriteKeys,
+                    playlists = state.playlists,
+                    forceRefresh = false
+                )
+            }
+            _uiState.update { it.copy(dailyPicks = picks) }
         }
     }
 
@@ -1534,9 +1542,50 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     // ==================== Internal Helpers ====================
 
     private suspend fun mutateAndSaveLightState(transform: (PersistedAppState) -> PersistedAppState) {
-        val next = transform(persistedCache)
+        val next = stateRepo.updateLightState(transform)
         persistedCache = next
-        stateRepo.saveLightState(next)
+    }
+
+    private fun resolveOrBuildDailyPicks(
+        merged: List<Track>,
+        trackMap: Map<String, Track>,
+        recentKeys: List<String>,
+        favoriteKeys: Set<String>,
+        playlists: List<UserPlaylist>,
+        forceRefresh: Boolean
+    ): List<Track> {
+        if (merged.isEmpty()) {
+            dailyPickKeys = emptyList()
+            return emptyList()
+        }
+        val today = LocalDate.now().toEpochDay()
+        val expectedCount = merged.size.coerceAtMost(3)
+        if (!forceRefresh && dailyPickDaySeed == today && dailyPickKeys.isNotEmpty()) {
+            val frozen = dailyPickKeys.mapNotNull { trackMap[it] }
+            if (frozen.size >= expectedCount) {
+                return frozen.take(expectedCount)
+            }
+        }
+        val previousKeys = if (forceRefresh) dailyPickKeys.toSet() else emptySet()
+        if (dailyPickDaySeed != today) {
+            dailyPickDaySeed = today
+            dailyBatchOffset = 0
+        } else if (forceRefresh) {
+            dailyBatchOffset++
+        }
+        val playlistTrackKeys = playlists.flatMapTo(HashSet()) { it.trackKeys }
+        val picks = TrackLibraryEngine.dailyRecommendations(
+            library = merged,
+            recentKeys = recentKeys,
+            daySeed = today,
+            batchOffset = dailyBatchOffset,
+            limit = 3,
+            favoriteKeys = favoriteKeys,
+            playlistTrackKeys = playlistTrackKeys,
+            excludeKeys = previousKeys
+        )
+        dailyPickKeys = picks.map { it.stableKey }
+        return picks
     }
 
     private suspend fun rebuildCombinedLibrary(
@@ -1544,6 +1593,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         newRemoteTracks: List<Track> = _uiState.value.remoteTracks,
         newPlaylists: List<UserPlaylist> = _uiState.value.playlists,
         newServers: List<RemoteServerConfig>? = null,
+        newFavoriteKeys: Set<String>? = null,
         newDiscoveredFolders: List<String> = _uiState.value.allDiscoveredFolders,
         newHasPermission: Boolean = _uiState.value.hasLocalPermission,
         message: String? = null
@@ -1562,13 +1612,25 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val cachedKeys = withContext(Dispatchers.IO) {
             AudioCacheHolder.findCachedTrackKeys(app, merged, persistedCache.explicitOfflineTrackKeys)
         }
+        val effectiveFavorites = newFavoriteKeys ?: _uiState.value.favoriteKeys
+        val updatedDailyPicks = withContext(Dispatchers.Default) {
+            resolveOrBuildDailyPicks(
+                merged = merged,
+                trackMap = trackMap,
+                recentKeys = _uiState.value.recentTrackKeys,
+                favoriteKeys = effectiveFavorites,
+                playlists = newPlaylists,
+                forceRefresh = false
+            )
+        }
         _uiState.update { cur ->
+            val favKeys = newFavoriteKeys ?: cur.favoriteKeys
             val refreshedSearch = if (cur.searchQuery.isBlank()) {
                 merged
             } else {
                 TrackLibraryEngine.search(merged, cur.searchQuery)
             }
-            val updatedFavs = merged.filter { it.stableKey in cur.favoriteKeys }
+            val updatedFavs = merged.filter { it.stableKey in favKeys }
             val updatedRecents = cur.recentTrackKeys.mapNotNull { trackMap[it] }
             cur.copy(
                 localTracks = newLocalTracks,
@@ -1578,8 +1640,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 trackByKey = trackMap,
                 albums = albums,
                 artists = artists,
+                favoriteKeys = favKeys,
                 favoriteTracks = updatedFavs,
                 recentTracks = updatedRecents,
+                dailyPicks = updatedDailyPicks,
                 playlists = newPlaylists,
                 // A quality change may have arrived while the cache was being scanned.
                 remoteServers = newServers ?: cur.remoteServers,
@@ -1775,18 +1839,25 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val fallbackLocalQueue = state.queueState.tracks.filter {
             it.sourceType != TrackSourceType.NAVIDROME_SUBSONIC && it.sourceType != TrackSourceType.WEBDAV
         }
-        val snapshot = persistedCache.copy(
-            queueTrackKeys = queueKeys,
-            queueTracks = fallbackLocalQueue,
-            currentTrackKey = state.currentTrack?.stableKey,
-            lastPositionMs = _playbackProgress.value.positionMs,
-            playbackMode = state.queueState.mode,
-            playbackSpeed = state.playbackSpeed,
-            recentTrackKeys = state.recentTrackKeys
-        )
-        persistedCache = snapshot
+        val posMs = _playbackProgress.value.positionMs
+        val currentKey = state.currentTrack?.stableKey
+        val mode = state.queueState.mode
+        val speed = state.playbackSpeed
+        val recents = state.recentTrackKeys
         viewModelScope.launch {
-            runCatching { stateRepo.saveLightState(snapshot) }
+            runCatching {
+                mutateAndSaveLightState { cur ->
+                    cur.copy(
+                        queueTrackKeys = queueKeys,
+                        queueTracks = fallbackLocalQueue,
+                        currentTrackKey = currentKey,
+                        lastPositionMs = posMs,
+                        playbackMode = mode,
+                        playbackSpeed = speed,
+                        recentTrackKeys = recents
+                    )
+                }
+            }
         }
     }
 
@@ -1889,10 +1960,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         runCatching { connectivity?.unregisterNetworkCallback(networkCallback) }
-        if (preCacheJob != null) {
-            preCacheCancelFlag.set(true)
-            OfflineCacheNotificationHelper.cancel(app)
-        }
+        // Offline downloads run inside foreground OfflineDownloadService and intentionally outlive the UI.
         persistPlaybackContextAsync()
         eqSaveJob?.cancel()
         progressJob?.cancel()

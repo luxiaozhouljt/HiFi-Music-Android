@@ -91,7 +91,7 @@ fun SettingsScreen(
             SettingsSection("系统")
             SettingsMenuRow(
                 icon = Icons.Outlined.Notifications,
-                title = "通知栏播控",
+                title = "通知",
                 value = if (notificationsEnabled) "已开启" else "未开启",
                 onClick = onConfigureNotifications
             )

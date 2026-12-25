@@ -3,6 +3,7 @@ package com.starchord.app.data
 import android.content.Context
 import androidx.core.util.AtomicFile
 import com.starchord.app.core.model.CellularBitratePolicy
+import com.starchord.app.core.model.OfflineCacheLimitPolicy
 import com.starchord.app.core.model.PlaybackMode
 import com.starchord.app.core.model.RemoteServerConfig
 import com.starchord.app.core.model.Track
@@ -28,6 +29,7 @@ data class PersistedAppState(
     val recentTrackKeys: List<String> = emptyList(),
     val explicitOfflineTrackKeys: Set<String> = emptySet(),
     val offlineCacheQuality: CellularBitratePolicy = CellularBitratePolicy.RAW_LOSSLESS,
+    val offlineCacheLimit: OfflineCacheLimitPolicy = OfflineCacheLimitPolicy.GB_2,
     val playlists: List<UserPlaylist> = emptyList(),
     val remoteServers: List<RemoteServerConfig> = emptyList(),
     val remoteTracksCache: List<Track> = emptyList(),
@@ -49,8 +51,8 @@ private data class RemoteCatalogCacheFile(
 
 /**
  * Atomic split disk persistence repository backed by [AtomicFile] in app internal storage:
- * - Light state (`xingxian_state_v3.json`): playback progress, queue keys, EQ/balance, playlists, servers.
- * - Heavy remote catalog (`xingxian_remote_catalog_v3.json`): synced remote track metadata (only rewritten on server sync).
+ * - Light state (`starchord_state_v3.json`): playback progress, queue keys, EQ/balance, playlists, servers.
+ * - Heavy remote catalog (`starchord_remote_catalog_v3.json`): synced remote track metadata (only rewritten on server sync).
  * Automatically migrates legacy monolithic `vinyl_hifi_state_v2.json` on first load.
  */
 class AppStateRepository(context: Context) {
@@ -65,6 +67,7 @@ class AppStateRepository(context: Context) {
 
     private val lightMutex = Mutex()
     private val catalogMutex = Mutex()
+    private var cachedLightState: PersistedAppState? = null
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -89,19 +92,48 @@ class AppStateRepository(context: Context) {
                     } else {
                         light.remoteTracksCache
                     }
+                    cachedLightState = light.copy(remoteTracksCache = emptyList())
                     return@withLock light.copy(remoteTracksCache = remoteCatalog)
                 }
 
                 // Seamless migration from legacy v2 monolithic state file
                 if (legacyV2File.exists()) {
-                    return@withLock runCatching {
+                    val migrated = runCatching {
                         val bytes = legacyAtomic.readFully()
                         json.decodeFromString<PersistedAppState>(bytes.toString(Charsets.UTF_8))
                     }.getOrDefault(PersistedAppState())
+                    cachedLightState = migrated.copy(remoteTracksCache = emptyList())
+                    return@withLock migrated
                 }
 
-                PersistedAppState()
+                PersistedAppState().also { cachedLightState = it }
             }
+        }
+    }
+
+    /**
+     * Atomically reads-modifies-writes the lightweight app state under [lightMutex],
+     * keeping [MusicViewModel] and background [OfflineDownloadService] 100% race-free.
+     */
+    suspend fun updateLightState(
+        transform: (PersistedAppState) -> PersistedAppState
+    ): PersistedAppState = withContext(Dispatchers.IO) {
+        lightMutex.withLock {
+            val base = cachedLightState ?: run {
+                if (lightStateFile.exists()) {
+                    runCatching {
+                        val bytes = lightAtomic.readFully()
+                        json.decodeFromString<PersistedAppState>(bytes.toString(Charsets.UTF_8))
+                            .copy(remoteTracksCache = emptyList())
+                    }.getOrDefault(PersistedAppState())
+                } else {
+                    PersistedAppState()
+                }
+            }
+            val next = transform(base).copy(remoteTracksCache = emptyList())
+            cachedLightState = next
+            writeAtomically(lightAtomic, json.encodeToString(next).toByteArray(Charsets.UTF_8))
+            next
         }
     }
 
@@ -111,6 +143,7 @@ class AppStateRepository(context: Context) {
     suspend fun saveLightState(state: PersistedAppState) = withContext(Dispatchers.IO) {
         val compact = state.copy(remoteTracksCache = emptyList())
         lightMutex.withLock {
+            cachedLightState = compact
             writeAtomically(lightAtomic, json.encodeToString(compact).toByteArray(Charsets.UTF_8))
         }
     }

@@ -354,6 +354,13 @@ object RemoteLibraryClient {
         ParsedLyrics()
     }
 
+    suspend fun fetchNavidromeStarredIds(server: RemoteServerConfig): Set<String>? = withContext(Dispatchers.IO) {
+        if (!server.enabled || server.type != RemoteServerType.NAVIDROME_SUBSONIC) return@withContext null
+        val url = SubsonicProtocol.buildEndpointUrl(server, "getStarred2.view")
+        val body = executeGetString(url) ?: return@withContext null
+        SubsonicProtocol.parseStarredSongIds(body)
+    }
+
     suspend fun syncFavoriteToServer(
         track: Track,
         starred: Boolean,

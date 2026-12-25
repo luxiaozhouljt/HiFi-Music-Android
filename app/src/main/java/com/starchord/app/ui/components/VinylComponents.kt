@@ -500,8 +500,8 @@ fun MiniPlayerBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .clip(RoundedCornerShape(24.dp))
             .background(VinylColors.Dock)
             .pointerInput(track.stableKey) {
                 detectHorizontalDragGestures(
@@ -536,22 +536,22 @@ fun MiniPlayerBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 9.dp, vertical = 6.dp),
+                .padding(start = 10.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             CoverArtwork(
                 artworkUri = track.artworkUri,
                 contentDescription = track.title,
-                size = 38.dp,
+                size = 42.dp,
                 cornerRadius = 12.dp
             )
 
-            Spacer(modifier = Modifier.width(9.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = track.title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
                     color = VinylColors.Ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -565,19 +565,19 @@ fun MiniPlayerBar(
                 )
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(8.dp))
 
             Row(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(VinylColors.Background.copy(alpha = 0.86f))
+                    .background(VinylColors.Background.copy(alpha = 0.88f))
                     .padding(horizontal = 4.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(width = 38.dp, height = 40.dp)
                         .clip(CircleShape)
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -588,14 +588,14 @@ fun MiniPlayerBar(
                     Icon(
                         imageVector = Icons.Rounded.SkipPrevious,
                         contentDescription = "上一首",
-                        tint = VinylColors.SecondaryInk,
-                        modifier = Modifier.size(19.dp)
+                        tint = VinylColors.Ink.copy(alpha = 0.88f),
+                        modifier = Modifier.size(22.dp)
                     )
                 }
 
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
                         .background(VinylColors.Accent)
                         .clickable {
@@ -606,7 +606,7 @@ fun MiniPlayerBar(
                 ) {
                     if (isBuffering) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(34.dp),
                             strokeWidth = 2.dp,
                             color = VinylColors.OnAccent
                         )
@@ -615,13 +615,13 @@ fun MiniPlayerBar(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (isPlaying) "暂停" else "播放",
                         tint = VinylColors.OnAccent,
-                        modifier = Modifier.size(21.dp)
+                        modifier = Modifier.size(24.dp)
                     )
                 }
 
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(width = 38.dp, height = 40.dp)
                         .clip(CircleShape)
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -632,8 +632,8 @@ fun MiniPlayerBar(
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "下一首",
-                        tint = VinylColors.SecondaryInk,
-                        modifier = Modifier.size(19.dp)
+                        tint = VinylColors.Ink.copy(alpha = 0.88f),
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }

@@ -20,6 +20,7 @@
 -keep class androidx.media.** { *; }
 -keep class android.support.v4.media.** { *; }
 -keep public class com.starchord.app.player.VinylPlaybackService { *; }
+-keep public class com.starchord.app.player.OfflineDownloadService { *; }
 -dontwarn androidx.media3.**
 -dontwarn androidx.media.**
 

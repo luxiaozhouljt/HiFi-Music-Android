@@ -156,38 +156,213 @@ object TrackLibraryEngine {
 
     /**
      * Picks up to [limit] daily recommended tracks from [library] seeded by [daySeed] and [batchOffset].
-     * Prioritizes tracks outside [recentKeys] and prefers distinct artists so each batch feels varied.
+     * Combines personal taste signals (favorites, playlists, recent listening decay, Navidrome play counts,
+     * artist/genre/album/decade affinity) with freshness cooldown, distinct-artist diversity, and a dedicated
+     * exploration slot when the library is large enough.
      */
     fun dailyRecommendations(
         library: List<Track>,
         recentKeys: List<String>,
         daySeed: Long,
         batchOffset: Int = 0,
-        limit: Int = 3
+        limit: Int = 3,
+        favoriteKeys: Set<String> = emptySet(),
+        playlistTrackKeys: Set<String> = emptySet(),
+        excludeKeys: Set<String> = emptySet()
     ): List<Track> {
         if (library.isEmpty() || limit <= 0) return emptyList()
         val recentlyPlayed = recentKeys.toHashSet()
-        val primary = library.filterNot { recentlyPlayed.isNotEmpty() && it.stableKey in recentlyPlayed }
-        val pool = (if (primary.size >= limit) primary else library).toMutableList()
+        val blocked = recentlyPlayed + excludeKeys
+
+        val pool = when {
+            library.count { it.stableKey !in blocked } >= limit ->
+                library.filterNot { it.stableKey in blocked }
+            library.count { it.stableKey !in recentlyPlayed } >= limit ->
+                library.filterNot { it.stableKey in recentlyPlayed }
+            library.count { it.stableKey !in excludeKeys } >= limit ->
+                library.filterNot { it.stableKey in excludeKeys }
+            else -> library
+        }
+
         val rng = kotlin.random.Random(daySeed * 31L + batchOffset.toLong() * 7919L + 17L)
-        pool.shuffle(rng)
+
+        // Build personal taste profile from favorites, playlists, recent history, and server play counts
+        val artistAffinity = HashMap<String, Double>()
+        val genreAffinity = HashMap<String, Double>()
+        val albumAffinity = HashMap<String, Double>()
+        val decadeAffinity = HashMap<Int, Double>()
+
+        fun addWeight(track: Track, artistW: Double, genreW: Double, albumW: Double, decadeW: Double) {
+            val art = normalizeText(track.artist)
+            if (art.isNotEmpty() && art != "未知艺术家") {
+                artistAffinity[art] = (artistAffinity[art] ?: 0.0) + artistW
+            }
+            val gen = normalizeText(track.genre)
+            if (gen.isNotEmpty()) {
+                genreAffinity[gen] = (genreAffinity[gen] ?: 0.0) + genreW
+            }
+            val alb = normalizeText(track.album)
+            if (alb.isNotEmpty() && alb != "未知专辑") {
+                albumAffinity[alb] = (albumAffinity[alb] ?: 0.0) + albumW
+            }
+            if (track.year in 1900..2100) {
+                val decade = (track.year / 10) * 10
+                decadeAffinity[decade] = (decadeAffinity[decade] ?: 0.0) + decadeW
+            }
+        }
+
+        val recentIndexByKey = recentKeys.withIndex().associate { (idx, key) -> key to idx }
+        for (track in library) {
+            val key = track.stableKey
+            if (key in favoriteKeys) {
+                addWeight(track, artistW = 3.5, genreW = 2.2, albumW = 1.5, decadeW = 0.7)
+            }
+            if (key in playlistTrackKeys) {
+                addWeight(track, artistW = 2.0, genreW = 1.2, albumW = 0.8, decadeW = 0.4)
+            }
+            recentIndexByKey[key]?.let { recIdx ->
+                val decay = (1.0 - (recIdx.toDouble() / 32.0)).coerceIn(0.25, 1.0)
+                addWeight(track, artistW = 2.0 * decay, genreW = 1.0 * decay, albumW = 0.6 * decay, decadeW = 0.35 * decay)
+            }
+            if (track.playCount > 0) {
+                val capped = track.playCount.coerceAtMost(20).toDouble()
+                addWeight(track, artistW = capped * 0.16, genreW = capped * 0.08, albumW = capped * 0.06, decadeW = capped * 0.03)
+            }
+        }
+
+        val hasTasteProfile = artistAffinity.isNotEmpty() || genreAffinity.isNotEmpty() || albumAffinity.isNotEmpty()
+        if (!hasTasteProfile) {
+            val shuffled = pool.toMutableList().apply { shuffle(rng) }
+            return pickDistinctArtists(shuffled, limit)
+        }
+
+        // Normalize profile peaks so no single prolific artist completely overwhelms genres/albums
+        val maxArtist = artistAffinity.values.maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
+        val maxGenre = genreAffinity.values.maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
+        val maxAlbum = albumAffinity.values.maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
+        val maxDecade = decadeAffinity.values.maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
+
+        data class RankedCandidate(val track: Track, val tasteScore: Double, val exploreScore: Double)
+
+        val ranked = pool.map { track ->
+            val artKey = normalizeText(track.artist)
+            val genKey = normalizeText(track.genre)
+            val albKey = normalizeText(track.album)
+            val decade = if (track.year in 1900..2100) (track.year / 10) * 10 else 0
+
+            val artNorm = (artistAffinity[artKey] ?: 0.0) / maxArtist
+            val genNorm = (genreAffinity[genKey] ?: 0.0) / maxGenre
+            val albNorm = (albumAffinity[albKey] ?: 0.0) / maxAlbum
+            val decNorm = (decadeAffinity[decade] ?: 0.0) / maxDecade
+
+            // Hidden-gem boost: unplayed / lightly played tracks by artists or genres you like
+            val gemBoost = when {
+                (artNorm > 0.15 || genNorm > 0.15) && track.playCount == 0 -> 0.55
+                (artNorm > 0.15 || genNorm > 0.15) && track.playCount in 1..3 -> 0.25
+                track.playCount > 15 -> -0.35
+                else -> 0.0
+            }
+            // Slight damping on already-starred exact tracks so daily picks surface fresh discoveries
+            val favDamp = if (track.stableKey in favoriteKeys) -0.45 else 0.0
+            val jitter = rng.nextDouble(0.0, 1.15)
+
+            val tasteScore = artNorm * 3.0 + genNorm * 1.6 + albNorm * 1.1 + decNorm * 0.5 + gemBoost + favDamp + jitter
+            // Exploration favors artists outside the user's top-played circle while loosely respecting genre/era
+            val exploreNovelty = (1.0 - artNorm).coerceIn(0.0, 1.0) * 1.8
+            val exploreScore = exploreNovelty + genNorm * 0.9 + decNorm * 0.4 + rng.nextDouble(0.0, 1.6)
+            RankedCandidate(track, tasteScore, exploreScore)
+        }
 
         val picked = ArrayList<Track>(limit)
         val usedArtists = HashSet<String>(limit)
-        for (track in pool) {
-            if (picked.size >= limit) break
-            val artistKey = normalizeText(track.artist.ifBlank { "未知艺术家" })
-            if (usedArtists.add(artistKey)) {
-                picked.add(track)
+        val usedAlbums = HashSet<String>(limit)
+
+        val exploitSlots = if (limit >= 3 && pool.size >= 8) limit - 1 else limit
+        val byTaste = ranked.sortedByDescending { it.tasteScore }
+        for (c in byTaste) {
+            if (picked.size >= exploitSlots) break
+            val artKey = normalizeText(c.track.artist.ifBlank { "未知艺术家" })
+            val albKey = normalizeText(c.track.album)
+            if (artKey !in usedArtists && (albKey.isEmpty() || albKey !in usedAlbums)) {
+                picked.add(c.track)
+                usedArtists.add(artKey)
+                if (albKey.isNotEmpty()) usedAlbums.add(albKey)
             }
         }
+        // Relax album uniqueness if needed to fill exploit slots
+        if (picked.size < exploitSlots) {
+            for (c in byTaste) {
+                if (picked.size >= exploitSlots) break
+                val artKey = normalizeText(c.track.artist.ifBlank { "未知艺术家" })
+                if (c.track !in picked && artKey !in usedArtists) {
+                    picked.add(c.track)
+                    usedArtists.add(artKey)
+                }
+            }
+        }
+
+        // Fill remaining slot(s) with exploration picks from fresh artists
         if (picked.size < limit) {
-            for (track in pool) {
+            val byExplore = ranked.sortedByDescending { it.exploreScore }
+            for (c in byExplore) {
+                if (picked.size >= limit) break
+                val artKey = normalizeText(c.track.artist.ifBlank { "未知艺术家" })
+                if (c.track !in picked && artKey !in usedArtists) {
+                    picked.add(c.track)
+                    usedArtists.add(artKey)
+                }
+            }
+        }
+
+        // Final fallback if the library has fewer distinct artists than limit
+        if (picked.size < limit) {
+            for (c in byTaste) {
+                if (picked.size >= limit) break
+                if (c.track !in picked) picked.add(c.track)
+            }
+        }
+        return picked
+    }
+
+    private fun pickDistinctArtists(ordered: List<Track>, limit: Int): List<Track> {
+        val picked = ArrayList<Track>(limit)
+        val usedArtists = HashSet<String>(limit)
+        for (track in ordered) {
+            if (picked.size >= limit) break
+            val artistKey = normalizeText(track.artist.ifBlank { "未知艺术家" })
+            if (usedArtists.add(artistKey)) picked.add(track)
+        }
+        if (picked.size < limit) {
+            for (track in ordered) {
                 if (picked.size >= limit) break
                 if (track !in picked) picked.add(track)
             }
         }
         return picked
+    }
+
+    /**
+     * Reconciles a Navidrome server's authoritative starred song IDs with local [currentFavorites],
+     * preserving all local, WebDAV, external, and other-server favorites untouched.
+     */
+    fun mergeServerStarredFavorites(
+        currentFavorites: Set<String>,
+        serverId: String,
+        serverStarredSongIds: Set<String>
+    ): Set<String> {
+        val prefix = "${TrackSourceType.NAVIDROME_SUBSONIC.name}:$serverId:"
+        val merged = LinkedHashSet<String>(currentFavorites.size + serverStarredSongIds.size)
+        for (key in currentFavorites) {
+            if (!key.startsWith(prefix)) {
+                merged += key
+            }
+        }
+        for (songId in serverStarredSongIds) {
+            if (songId.isNotBlank()) {
+                merged += "$prefix$songId"
+            }
+        }
+        return merged
     }
 
     fun groupAlbums(tracks: List<Track>): List<AlbumGroup> {

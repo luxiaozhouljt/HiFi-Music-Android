@@ -236,6 +236,7 @@ private fun StarChordApp(
                 if (nowEnabled) {
                     PlaybackServiceBridge.requestNotificationRefresh()
                 }
+                viewModel.ensureDailyPicksForToday()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -399,6 +400,7 @@ private fun StarChordApp(
                             libraryInitialArtist = null
                             openSubPage(SubPage.LIBRARY)
                         },
+                        onRefreshDailyPicks = viewModel::refreshDailyPicks,
                         onGoScanLocal = {
                             if (uiState.hasLocalPermission) {
                                 viewModel.scanLocalLibrary(showFeedback = true)
@@ -500,6 +502,7 @@ private fun StarChordApp(
                             onToggleFavorite = viewModel::toggleFavorite,
                             onAddToPlaylist = { trackToAddToPlaylist = it },
                             onSelectOfflineQuality = viewModel::setOfflineCacheQuality,
+                            onSelectOfflineLimit = viewModel::setOfflineCacheLimit,
                             onClearCovers = viewModel::clearCoverCache,
                             onCancelPreCache = viewModel::cancelPreCache,
                             onRemoveCachedTrack = viewModel::removeOfflineCacheTrack,
@@ -636,7 +639,7 @@ private fun StarChordApp(
         } else {
             val bottomOffset = when {
                 isDockHidden -> 24.dp
-                uiState.currentTrack != null -> 124.dp
+                uiState.currentTrack != null -> 132.dp
                 else -> 64.dp
             }
             Modifier

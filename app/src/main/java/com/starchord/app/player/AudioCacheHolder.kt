@@ -11,15 +11,18 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.TransferListener
+import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheEvictor
+import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.ContentMetadata
-import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import coil3.SingletonImageLoader
 import com.starchord.app.BuildConfig
 import com.starchord.app.core.model.CellularBitratePolicy
+import com.starchord.app.core.model.OfflineCacheLimitPolicy
 import com.starchord.app.core.model.RemoteServerConfig
 import com.starchord.app.core.model.Track
 import com.starchord.app.core.model.TrackSourceType
@@ -29,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
+import java.util.TreeSet
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
@@ -59,10 +63,14 @@ data class OfflineCacheProgressUpdate(
 @OptIn(UnstableApi::class)
 object AudioCacheHolder {
 
-    private const val MAX_AUDIO_CACHE_BYTES = 1024L * 1024L * 1024L // 1 GB for offline lossless albums
+    private val cacheEvictor = DynamicLruCacheEvictor(OfflineCacheLimitPolicy.GB_2.maxBytes)
 
     @Volatile
     private var simpleCache: SimpleCache? = null
+
+    fun configureCacheLimit(policy: OfflineCacheLimitPolicy) {
+        cacheEvictor.updateMaxBytes(policy.maxBytes)
+    }
 
     val sharedOkHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -95,7 +103,7 @@ object AudioCacheHolder {
         return simpleCache ?: run {
             val dir = getAudioCacheDir(context.applicationContext).apply { mkdirs() }
             val dbProvider = StandaloneDatabaseProvider(context.applicationContext)
-            SimpleCache(dir, LeastRecentlyUsedCacheEvictor(MAX_AUDIO_CACHE_BYTES), dbProvider).also {
+            SimpleCache(dir, cacheEvictor, dbProvider).also {
                 simpleCache = it
             }
         }
@@ -538,6 +546,61 @@ object AudioCacheHolder {
         override fun close() {
             active?.close()
             active = null
+        }
+    }
+
+    /**
+     * Runtime-configurable LRU CacheEvictor supporting 1 GB / 2 GB / 5 GB / Unlimited (`Long.MAX_VALUE`)
+     * without recreating or relocking [SimpleCache].
+     */
+    private class DynamicLruCacheEvictor(initialMaxBytes: Long) : CacheEvictor {
+        @Volatile
+        private var maxBytes: Long = initialMaxBytes
+
+        private val leastRecentlyUsed = TreeSet<CacheSpan> { a, b ->
+            val diff = a.lastTouchTimestamp - b.lastTouchTimestamp
+            if (diff == 0L) a.compareTo(b) else if (diff < 0L) -1 else 1
+        }
+        private var currentSize: Long = 0L
+
+        fun updateMaxBytes(newMaxBytes: Long) {
+            maxBytes = newMaxBytes
+        }
+
+        override fun requiresCacheSpanTouches(): Boolean = true
+
+        override fun onCacheInitialized() = Unit
+
+        override fun onStartFile(cache: Cache, key: String, position: Long, length: Long) {
+            if (length != C.LENGTH_UNSET.toLong() && length > 0L) {
+                evictCache(cache, length)
+            }
+        }
+
+        override fun onSpanAdded(cache: Cache, span: CacheSpan) {
+            leastRecentlyUsed.add(span)
+            currentSize += span.length
+            evictCache(cache, 0L)
+        }
+
+        override fun onSpanRemoved(cache: Cache, span: CacheSpan) {
+            if (leastRecentlyUsed.remove(span)) {
+                currentSize = (currentSize - span.length).coerceAtLeast(0L)
+            }
+        }
+
+        override fun onSpanTouched(cache: Cache, oldSpan: CacheSpan, newSpan: CacheSpan) {
+            onSpanRemoved(cache, oldSpan)
+            onSpanAdded(cache, newSpan)
+        }
+
+        private fun evictCache(cache: Cache, requiredSpace: Long) {
+            val limit = maxBytes
+            if (limit == Long.MAX_VALUE) return
+            while (currentSize + requiredSpace > limit && leastRecentlyUsed.isNotEmpty()) {
+                val oldest = leastRecentlyUsed.first()
+                cache.removeSpan(oldest)
+            }
         }
     }
 }

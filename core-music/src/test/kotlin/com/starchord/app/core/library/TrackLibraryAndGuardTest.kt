@@ -295,4 +295,72 @@ class TrackLibraryAndGuardTest {
         assertEquals(3, first.map { it.artist }.toSet().size)
         assertFalse(first == nextBatch)
     }
+
+    @Test
+    fun `daily recommendations weight personal taste signals while respecting excludeKeys and diversity`() {
+        val songs = listOf(
+            // Preferred artists & genre (Cantopop / Rock)
+            Track("f1", "Fav Song", "陈奕迅", "U87", "file:///f1", genre = "Cantopop", year = 2005, playCount = 12),
+            Track("f2", "Hidden Gem Eason", "陈奕迅", "U87", "file:///f2", genre = "Cantopop", year = 2005, playCount = 0),
+            Track("f3", "Fav Song 2", "周杰伦", "叶惠美", "file:///f3", genre = "Mandopop", year = 2003, playCount = 9),
+            Track("f4", "Hidden Gem Jay", "周杰伦", "叶惠美", "file:///f4", genre = "Mandopop", year = 2003, playCount = 0),
+            Track("f5", "Genre Match", "林俊杰", "江南", "file:///f5", genre = "Mandopop", year = 2004, playCount = 1),
+            // Unrelated background catalog for exploration
+            Track("u1", "Ambient 1", "Other A", "Calm 1", "file:///u1", genre = "Ambient", year = 2022),
+            Track("u2", "Ambient 2", "Other B", "Calm 2", "file:///u2", genre = "Ambient", year = 2022),
+            Track("u3", "Ambient 3", "Other C", "Calm 3", "file:///u3", genre = "Classical", year = 1980),
+            Track("u4", "Ambient 4", "Other D", "Calm 4", "file:///u4", genre = "Jazz", year = 1995),
+            Track("u5", "Ambient 5", "Other E", "Calm 5", "file:///u5", genre = "Electronic", year = 2024)
+        )
+        val favorites = setOf(songs[0].stableKey, songs[2].stableKey)
+        val batch1 = TrackLibraryEngine.dailyRecommendations(
+            library = songs,
+            recentKeys = emptyList(),
+            daySeed = 20447L,
+            batchOffset = 0,
+            limit = 3,
+            favoriteKeys = favorites
+        )
+        assertEquals(3, batch1.size)
+        assertEquals(3, batch1.map { it.artist }.toSet().size)
+        // Taste-weighted batch should surface at least one unplayed track from favorited artists or matching genre
+        assertTrue(batch1.any { it.artist in setOf("陈奕迅", "周杰伦", "林俊杰") })
+
+        // Explicit refresh excluding batch1 must yield completely fresh tracks
+        val batch2 = TrackLibraryEngine.dailyRecommendations(
+            library = songs,
+            recentKeys = emptyList(),
+            daySeed = 20447L,
+            batchOffset = 1,
+            limit = 3,
+            favoriteKeys = favorites,
+            excludeKeys = batch1.map { it.stableKey }.toSet()
+        )
+        assertEquals(3, batch2.size)
+        assertTrue(batch2.none { it.stableKey in batch1.map { b -> b.stableKey }.toSet() })
+    }
+
+    @Test
+    fun `mergeServerStarredFavorites reconciles target server hearts without touching local or other servers`() {
+        val existing = setOf(
+            "LOCAL_MEDIA_STORE:ms_1:abcdef",
+            "NAVIDROME_SUBSONIC:srv1:old_unstarred",
+            "NAVIDROME_SUBSONIC:srv1:kept_song",
+            "NAVIDROME_SUBSONIC:srv2:other_server_song"
+        )
+        val merged = TrackLibraryEngine.mergeServerStarredFavorites(
+            currentFavorites = existing,
+            serverId = "srv1",
+            serverStarredSongIds = setOf("kept_song", "newly_starred")
+        )
+        assertEquals(
+            setOf(
+                "LOCAL_MEDIA_STORE:ms_1:abcdef",
+                "NAVIDROME_SUBSONIC:srv1:kept_song",
+                "NAVIDROME_SUBSONIC:srv1:newly_starred",
+                "NAVIDROME_SUBSONIC:srv2:other_server_song"
+            ),
+            merged
+        )
+    }
 }

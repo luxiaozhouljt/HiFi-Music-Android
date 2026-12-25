@@ -62,7 +62,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -99,7 +98,6 @@ import com.starchord.app.ui.components.QualityBadgePill
 import com.starchord.app.ui.components.TrackRowItem
 import com.starchord.app.ui.theme.VinylColors
 import com.starchord.app.viewmodel.MusicUiState
-import java.time.LocalDate
 import java.time.LocalTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -119,6 +117,7 @@ fun HomeScreen(
     onOpenAlbum: (AlbumGroup) -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenAllArtists: () -> Unit,
+    onRefreshDailyPicks: () -> Unit,
     onGoScanLocal: () -> Unit,
     onGoRemoteServers: () -> Unit
 ) {
@@ -161,6 +160,7 @@ fun HomeScreen(
                 onOpenAlbum = onOpenAlbum,
                 onOpenArtist = onOpenArtist,
                 onOpenAllArtists = onOpenAllArtists,
+                onRefreshDailyPicks = onRefreshDailyPicks,
                 onSelectTrack = onSelectTrack,
                 onEnqueueNext = onEnqueueNext,
                 onToggleFavorite = onToggleFavorite,
@@ -326,6 +326,7 @@ private fun DiscoveryFeed(
     onOpenAlbum: (AlbumGroup) -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenAllArtists: () -> Unit,
+    onRefreshDailyPicks: () -> Unit,
     onSelectTrack: (List<Track>, Int) -> Unit,
     onEnqueueNext: (Track) -> Unit,
     onToggleFavorite: (Track) -> Unit,
@@ -337,18 +338,8 @@ private fun DiscoveryFeed(
     val featuredArtists = remember(uiState.artists) { uiState.artists.take(10) }
     val scope = rememberCoroutineScope()
     var launchingMix by remember { mutableStateOf(false) }
-    var batchOffset by rememberSaveable { mutableIntStateOf(0) }
-    val daySeed = remember { LocalDate.now().toEpochDay() }
     val recentKeys = uiState.recentTrackKeys
-    val dailyPicks = remember(library, recentKeys, daySeed, batchOffset) {
-        TrackLibraryEngine.dailyRecommendations(
-            library = library,
-            recentKeys = recentKeys,
-            daySeed = daySeed,
-            batchOffset = batchOffset,
-            limit = 3
-        )
-    }
+    val dailyPicks = uiState.dailyPicks
     val greeting = remember {
         when (LocalTime.now().hour) {
             in 5..10 -> "早上好"
@@ -452,7 +443,7 @@ private fun DiscoveryFeed(
                 )
                 if (library.size > 3) {
                     TextButton(
-                        onClick = { batchOffset++ },
+                        onClick = onRefreshDailyPicks,
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                     ) {
                         Icon(
@@ -468,7 +459,7 @@ private fun DiscoveryFeed(
             }
         }
 
-        itemsIndexed(dailyPicks, key = { index, track -> "daily_${batchOffset}_${index}_${track.stableKey}" }) { index, track ->
+        itemsIndexed(dailyPicks, key = { index, track -> "daily_${index}_${track.stableKey}" }) { index, track ->
             DailyPickTrack(
                 track = track,
                 isCurrent = track.stableKey == uiState.currentTrack?.stableKey,

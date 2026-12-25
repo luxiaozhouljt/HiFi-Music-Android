@@ -27,6 +27,14 @@ enum class CellularBitratePolicy(val bitrateKbps: Int, val label: String) {
 }
 
 @Serializable
+enum class OfflineCacheLimitPolicy(val maxBytes: Long, val label: String) {
+    GB_1(1024L * 1024L * 1024L, "1 GB"),
+    GB_2(2L * 1024L * 1024L * 1024L, "2 GB"),
+    GB_5(5L * 1024L * 1024L * 1024L, "5 GB"),
+    UNLIMITED(Long.MAX_VALUE, "不限")
+}
+
+@Serializable
 data class RemoteServerConfig(
     val id: String,
     val name: String,
@@ -157,7 +165,9 @@ data class Track(
     val remoteAlbumId: String? = null,
     val trackNumber: Int = 0,
     val year: Int = 0,
-    val sourceSizeBytes: Long = 0L
+    val sourceSizeBytes: Long = 0L,
+    val genre: String = "",
+    val playCount: Int = 0
 ) {
     /** Full original file, in decimal MB. Older catalogs only store the average bitrate. */
     val originalSizeMb: Double?

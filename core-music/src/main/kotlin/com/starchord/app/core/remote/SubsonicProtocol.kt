@@ -140,6 +140,28 @@ object SubsonicProtocol {
         return if (policy == CellularBitratePolicy.RAW_LOSSLESS) "raw" else "mp3_${policy.bitrateKbps}"
     }
 
+    fun stableKeyForNavidromeSong(serverId: String, songId: String): String {
+        return "${TrackSourceType.NAVIDROME_SUBSONIC.name}:$serverId:$songId"
+    }
+
+    /**
+     * Parses `getStarred2.view` (with `starred` fallback) into the server's starred song IDs.
+     * Returns `null` when the envelope is malformed or the server reports an error so callers
+     * never wipe local favorites on transient network failures.
+     */
+    fun parseStarredSongIds(rawJson: String): Set<String>? {
+        val root = extractEnvelope(rawJson) ?: return null
+        if (root["status"]?.jsonPrimitive?.content != "ok") return null
+        val container = root["starred2"]?.jsonObject ?: root["starred"]?.jsonObject ?: return emptySet()
+        val songs = container["song"] as? JsonArray ?: return emptySet()
+        val ids = LinkedHashSet<String>(songs.size)
+        for (elem in songs) {
+            val id = (elem as? JsonObject)?.str("id")
+            if (!id.isNullOrBlank()) ids += id
+        }
+        return ids
+    }
+
     fun resolvePlaybackUri(
         track: Track,
         servers: List<RemoteServerConfig>,
@@ -357,7 +379,9 @@ object SubsonicProtocol {
             remoteAlbumId = obj.str("albumId") ?: fallbackAlbumId,
             trackNumber = trackNum,
             year = year,
-            sourceSizeBytes = obj["size"]?.jsonPrimitive?.longOrNull?.coerceAtLeast(0L) ?: 0L
+            sourceSizeBytes = obj["size"]?.jsonPrimitive?.longOrNull?.coerceAtLeast(0L) ?: 0L,
+            genre = obj.str("genre").orEmpty(),
+            playCount = obj.intVal("playCount").coerceAtLeast(0)
         )
     }
 

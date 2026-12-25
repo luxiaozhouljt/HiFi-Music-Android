@@ -2,6 +2,7 @@ package com.starchord.app.player
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -22,7 +23,8 @@ import java.util.Locale
 object OfflineCacheNotificationHelper {
 
     private const val CHANNEL_ID = "starchord_offline_cache_v1"
-    private const val NOTIFICATION_ID = 4201
+    const val NOTIFICATION_ID = 4201
+    private const val COMPLETED_NOTIFICATION_ID = 4202
 
     private fun canPostNotifications(context: Context): Boolean {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
@@ -67,8 +69,7 @@ object OfflineCacheNotificationHelper {
         )
     }
 
-    @SuppressLint("MissingPermission")
-    fun showProgress(
+    fun buildProgressNotification(
         context: Context,
         currentTrackTitle: String,
         completedTracks: Int,
@@ -76,9 +77,9 @@ object OfflineCacheNotificationHelper {
         currentTrackPercent: Int,
         overallPercent: Int,
         bytesCached: Long,
-        totalBytes: Long
-    ) {
-        if (!canPostNotifications(context)) return
+        totalBytes: Long,
+        cancelPendingIntent: PendingIntent? = null
+    ): Notification {
         ensureChannel(context)
 
         val currentIdx = (completedTracks + 1).coerceAtMost(totalTracks.coerceAtLeast(1))
@@ -94,7 +95,7 @@ object OfflineCacheNotificationHelper {
         }
         val indeterminate = totalBytes <= 0L && totalTracks <= 1
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_music)
             .setContentTitle("正在离线缓存 · $currentTrackTitle")
             .setContentText(subtitle)
@@ -104,8 +105,38 @@ object OfflineCacheNotificationHelper {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setProgress(100, overallPercent.coerceIn(0, 100), indeterminate)
             .setContentIntent(openAppIntent(context))
-            .build()
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
+        if (cancelPendingIntent != null) {
+            builder.addAction(0, "取消", cancelPendingIntent)
+        }
+        return builder.build()
+    }
+
+    @SuppressLint("MissingPermission")
+    fun showProgress(
+        context: Context,
+        currentTrackTitle: String,
+        completedTracks: Int,
+        totalTracks: Int,
+        currentTrackPercent: Int,
+        overallPercent: Int,
+        bytesCached: Long,
+        totalBytes: Long,
+        cancelPendingIntent: PendingIntent? = null
+    ) {
+        if (!canPostNotifications(context)) return
+        val notification = buildProgressNotification(
+            context = context,
+            currentTrackTitle = currentTrackTitle,
+            completedTracks = completedTracks,
+            totalTracks = totalTracks,
+            currentTrackPercent = currentTrackPercent,
+            overallPercent = overallPercent,
+            bytesCached = bytesCached,
+            totalBytes = totalBytes,
+            cancelPendingIntent = cancelPendingIntent
+        )
         runCatching {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
         }
@@ -140,7 +171,7 @@ object OfflineCacheNotificationHelper {
             .build()
 
         runCatching {
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+            NotificationManagerCompat.from(context).notify(COMPLETED_NOTIFICATION_ID, notification)
         }
     }
 
