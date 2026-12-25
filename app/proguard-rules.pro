@@ -7,11 +7,11 @@
 -keepclasseswithmembers class kotlinx.serialization.json.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep,includedescriptorclasses class com.luxiaozhouljt.hifimusic.**$$serializer { *; }
--keepclassmembers class com.luxiaozhouljt.hifimusic.** {
+-keep,includedescriptorclasses class com.starchord.app.**$$serializer { *; }
+-keepclassmembers class com.starchord.app.** {
     *** Companion;
 }
--keepclasseswithmembers class com.luxiaozhouljt.hifimusic.** {
+-keepclasseswithmembers class com.starchord.app.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
 
@@ -19,7 +19,7 @@
 -keep class androidx.media3.** { *; }
 -keep class androidx.media.** { *; }
 -keep class android.support.v4.media.** { *; }
--keep public class com.luxiaozhouljt.hifimusic.player.VinylPlaybackService { *; }
+-keep public class com.starchord.app.player.VinylPlaybackService { *; }
 -dontwarn androidx.media3.**
 -dontwarn androidx.media.**
 

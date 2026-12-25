@@ -20,7 +20,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "XingXian-Android"
+rootProject.name = "StarChord"
 include(":core-music")
 if (providers.gradleProperty("coreOnly").orNull != "true") {
     include(":app")

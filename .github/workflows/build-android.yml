@@ -48,7 +48,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          KEYSTORE_PATH="$RUNNER_TEMP/xingxian-release.keystore"
+          KEYSTORE_PATH="$RUNNER_TEMP/starchord-release.keystore"
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "Signing mode: FIXED RELEASE KEYSTORE (from repository secrets)"
             printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
@@ -63,17 +63,17 @@ jobs:
             echo "Signing mode: EPHEMERAL FALLBACK (no release keystore secrets configured; generating temporary self-signed keystore)"
             keytool -genkeypair -v \
               -keystore "$KEYSTORE_PATH" \
-              -storepass "xingxian-release-2026" \
-              -keypass "xingxian-release-2026" \
-              -alias "xingxian" \
+              -storepass "starchord-release-2026" \
+              -keypass "starchord-release-2026" \
+              -alias "starchord" \
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -dname "CN=XingXian, OU=Android, O=XingXian-Android, L=Local, ST=Local, C=US"
+              -dname "CN=StarChord, OU=Android, O=StarChord, L=Local, ST=Local, C=US"
             echo "SIGNING_STORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-            echo "SIGNING_STORE_PASSWORD=xingxian-release-2026" >> "$GITHUB_ENV"
-            echo "SIGNING_KEY_ALIAS=xingxian" >> "$GITHUB_ENV"
-            echo "SIGNING_KEY_PASSWORD=xingxian-release-2026" >> "$GITHUB_ENV"
+            echo "SIGNING_STORE_PASSWORD=starchord-release-2026" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_ALIAS=starchord" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_PASSWORD=starchord-release-2026" >> "$GITHUB_ENV"
           fi
 
       - name: Build Signed Release APK
@@ -93,7 +93,7 @@ jobs:
             VERSION_TAG="$VERSION_NAME"
           fi
           SRC_APK="app/build/outputs/apk/release/app-release.apk"
-          OUT_APK="dist/XingXian-${VERSION_TAG}-release.apk"
+          OUT_APK="dist/StarChord-${VERSION_TAG}-release.apk"
           cp "$SRC_APK" "$OUT_APK"
 
           APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)"
@@ -115,7 +115,7 @@ jobs:
       - name: Upload Signed Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: XingXian-Release-APK
+          name: StarChord-Release-APK
           path: |
             dist/*.apk
             dist/*.sha256
@@ -146,5 +146,5 @@ jobs:
               NOTES=(--notes-file "releases/$TAG.md")
             fi
             gh release create "$TAG" dist/*.apk dist/*.sha256 \
-              --verify-tag --title "星弦 $TAG" "${NOTES[@]}"
+              --verify-tag --title "StarChord · 星弦 $TAG" "${NOTES[@]}"
           fi

@@ -30,7 +30,7 @@ val hasReleaseSigning = !releaseStoreFilePath.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank()
 
 android {
-    namespace = "com.luxiaozhouljt.hifimusic"
+    namespace = "com.starchord.app"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1
@@ -38,11 +38,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.luxiaozhouljt.hifimusic"
+        applicationId = "com.starchord.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "4.3.2"
+        versionCode = 16
+        versionName = "4.4.0"
 
         vectorDrawables {
             useSupportLibrary = true

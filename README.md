@@ -1,20 +1,20 @@
 <div align="center">
 
-<img src="docs/xingxian-icon.svg" width="96" height="96" alt="星弦 XingXian" />
+<img src="docs/starchord-icon.svg" width="96" height="96" alt="StarChord · 星弦" />
 
-# 星弦 · XingXian
+# StarChord · 星弦
 
 **免费、无广告、暗黑黑胶沉浸风的 Android 原生音乐播放器**
 
 播放本机无损曲库 · 直连 Navidrome / OpenSubsonic / WebDAV · 独立音质离线缓存
 
-[![Build & Release](https://github.com/luxiaozhouljt/XingXian-Android/actions/workflows/build-android.yml/badge.svg)](https://github.com/luxiaozhouljt/XingXian-Android/actions/workflows/build-android.yml)
-[![Release](https://img.shields.io/github/v/release/luxiaozhouljt/XingXian-Android?color=9747D5&label=Release)](https://github.com/luxiaozhouljt/XingXian-Android/releases/latest)
-[![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-77E5B5)](https://github.com/luxiaozhouljt/XingXian-Android/releases/latest)
+[![Build & Release](https://github.com/luxiaozhouljt/StarChord/actions/workflows/build-android.yml/badge.svg)](https://github.com/luxiaozhouljt/StarChord/actions/workflows/build-android.yml)
+[![Release](https://img.shields.io/github/v/release/luxiaozhouljt/StarChord?color=9747D5&label=Release)](https://github.com/luxiaozhouljt/StarChord/releases/latest)
+[![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-77E5B5)](https://github.com/luxiaozhouljt/StarChord/releases/latest)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.5%20%C2%B7%20Compose%20%C2%B7%20Media3-DFB5FF)](#工程架构与技术栈)
-[![License](https://img.shields.io/github/license/luxiaozhouljt/XingXian-Android?color=FE98D7)](LICENSE)
+[![License](https://img.shields.io/github/license/luxiaozhouljt/StarChord?color=FE98D7)](LICENSE)
 
-[下载最新 APK](https://github.com/luxiaozhouljt/XingXian-Android/releases/latest) · [远程曲库一键部署](deploy/README.md) · [工程架构](#工程架构与技术栈) · [开源许可](LICENSE)
+[下载最新 APK](https://github.com/luxiaozhouljt/StarChord/releases/latest) · [远程曲库一键部署](deploy/README.md) · [工程架构](#工程架构与技术栈) · [开源许可](LICENSE)
 
 </div>
 
@@ -24,9 +24,9 @@
 
 ### 沉浸界面与交互
 - **统一暗黑黑胶视觉**：暖炭黑基底 (`#202022`) + 薰衣草紫/玫瑰粉/暖橙点缀 + 奶白圆角曲目卡片 (`#FEFDFF`) 与衬线标题，冷启动无白屏闪烁，零广告、零弹窗、零强制登录。
-- **发现页**：顶部快捷搜索（支持歌名/歌手/专辑/音质格式/目录多词检索）、「随心听」智能避重漫游、「精选专辑」翻页卡片、横滑「常听歌手」圆头像与「今日推荐」（每日按不同歌手挑 3 首近期未播好歌，支持「换一批」）。
+- **紧凑高密度发现页**：顶部快捷搜索（支持歌名/歌手/专辑/音质格式/目录多词检索）、「随心听」智能避重漫游、「精选专辑」翻页卡片、横滑「常听歌手」圆头像与一屏完整呈现的「今日推荐」（每日按不同歌手挑 3 首近期未播好歌，支持「换一批」）。
 - **播放页**：大尺寸旋转黑胶唱片（**点击封面**或**左滑**切换歌词页，**唱片区下拉**收起播放器）；顶栏音质胶囊一键查看真实解码参数与切音质；歌名左对齐配「我喜欢」与「加入歌单」；底部轻盈 4 工具（均衡器 / 倍速 / 定时 / 离线缓存）。
-- **单行胶囊三键迷你播控条**：紧凑柔和胶囊收纳「上一首 / 播放暂停 / 下一首」，长歌名不拥挤，同时支持左右滑切歌、上滑展开播放页。
+- **单行胶囊三键迷你播控条 + 经典通栏底栏**：柔和胶囊收纳「上一首 / 播放暂停 / 下一首」，长歌名不拥挤，下方搭配极简暗色通栏导航（发现 / 我的），主次分明。
 - **我的页与曲库**：「全部曲库」内置「歌曲 / 专辑 / 歌手 / 目录」4 枚直达胶囊，右上角醒目「同步」按钮一键刷新本机与远程曲库；「我喜欢」「离线存储」「最近播放」与自建/导入（M3U / M3U8 / JSON）歌单统一体验。
 
 ### 播放引擎、声学工具与歌词
@@ -49,7 +49,7 @@
 
 ```bash
 # 1) 在云服务器（Ubuntu/Debian）一键部署 FRP 转发服务端
-curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/luxiaozhouljt/XingXian-Android/main/deploy/vps-oneclick.sh -o vps-oneclick.sh && sudo bash vps-oneclick.sh --mirror https://gh-proxy.com/
+curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/luxiaozhouljt/StarChord/main/deploy/vps-oneclick.sh -o vps-oneclick.sh && sudo bash vps-oneclick.sh --mirror https://gh-proxy.com/
 ```
 
 运行完成后，复制其输出的 PowerShell 命令在存音乐的 Windows 电脑上执行，即可自动装好 `Navidrome + FFmpeg + frpc` 并注册开机静默自启（也支持 `-FfmpegDir` 指定本机已有 FFmpeg 目录）。
@@ -61,15 +61,15 @@ curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/luxiaozhouljt/
 ## 工程架构与技术栈
 
 ```text
-XingXian-Android/
-├── core-music/                 # 纯 Kotlin/JVM 核心逻辑与单元测试模块
+StarChord/
+├── core-music/                 # 纯 Kotlin/JVM 核心逻辑与单元测试模块 (com.starchord.app.core)
 │   ├── model/                  # Track 复合稳定键、真实音质分级、专辑/歌手分组、远程配置
 │   ├── remote/                 # SubsonicProtocol (MD5 鉴权/按需转码/歌词) & WebDavProtocol
 │   ├── lyrics/                 # LrcParser (UTF-8 BOM / GBK / 多时间戳 / 双语合并 / 二分查找)
 │   ├── playlist/               # M3U / M3U8 / JSON 解析与导入
 │   ├── queue/                  # 播放队列状态机（顺序 / 循环 / 单曲 / Fisher-Yates 洗牌 / 插播 / 拖拽）
 │   └── library/                # 高音质优先去重、过滤、多字段搜索、今日推荐、RequestSequenceGuard
-├── app/                        # Android 原生应用（minSdk 26 / targetSdk 35 / compileSdk 37.1）
+├── app/                        # Android 原生应用 (com.starchord.app, minSdk 26 / targetSdk 35)
 │   ├── data/                   # AtomicFile 拆分原子持久化、MediaStore 扫库、远程客户端
 │   ├── player/                 # MediaSessionService、声道平衡处理器、SimpleCache、AudioFX EQ、流恢复
 │   ├── viewmodel/              # 状态与高频进度流解耦、单向不可变 StateFlow、离线缓存任务管理
@@ -92,15 +92,15 @@ XingXian-Android/
 ## 下载安装与本地构建
 
 ### 真机安装
-1. 前往 **[GitHub Releases](https://github.com/luxiaozhouljt/XingXian-Android/releases/latest)** 下载最新的 `XingXian-*-release.apk` 与 `.sha256` 校验文件；
-2. 核对 SHA-256 一致后，在 Android 8.0 及以上设备直接安装（所有正式版使用固定签名证书，支持保留数据直接覆盖升级）。
+1. 前往 **[GitHub Releases](https://github.com/luxiaozhouljt/StarChord/releases/latest)** 下载最新的 `StarChord-*-release.apk` 与 `.sha256` 校验文件；
+2. 核对 SHA-256 一致后，在 Android 8.0 及以上设备直接安装（包名 `com.starchord.app`，中文系统显示「星弦」、英文系统显示「StarChord」）。
 
 ### 本地测试与构建
 ```bash
 # 运行纯 Kotlin/JVM 核心单元测试
 ./gradlew :core-music:test
 
-# 运行 Android Lint 与 Debug 测试包构建（包名带 .debug 后缀，应用名「星弦·测试」，可与正式版共存）
+# 运行 Android Lint 与 Debug 测试包构建（包名 com.starchord.app.debug，可与正式版共存）
 ./gradlew :app:lintRelease :app:assembleDebug
 ```
 

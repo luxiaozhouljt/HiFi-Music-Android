@@ -1,5 +1,5 @@
-﻿# XingXian Windows Music Server One-Click Installer (Navidrome + FFmpeg + frpc)
-# Usage 1 (remote): irm 'https://.../pc-windows-oneclick.ps1' | iex; Install-XingXianPC -VpsHost 'IP' -Token 'TOKEN'
+﻿# StarChord Windows Music Server One-Click Installer (Navidrome + FFmpeg + frpc)
+# Usage 1 (remote): irm 'https://.../pc-windows-oneclick.ps1' | iex; Install-StarChordPC -VpsHost 'IP' -Token 'TOKEN'
 # Usage 2 (local) : powershell -ExecutionPolicy Bypass -File .\pc-windows-oneclick.ps1
 
 function Write-Utf8NoBom {
@@ -40,7 +40,7 @@ function Resolve-LocalFfmpegBin {
     return $null
 }
 
-function Install-XingXianPC {
+function Install-StarChordPC {
     param(
         [string]$MusicFolder = "",
         [string]$VpsHost = "",
@@ -60,11 +60,11 @@ function Install-XingXianPC {
     $FfmpegVersion = "9.1"
 
     Write-Host "============================================================" -ForegroundColor Cyan
-    Write-Host "  XingXian Windows Music Server Installer (Navidrome+FFmpeg)" -ForegroundColor Cyan
+    Write-Host "  StarChord Windows Music Server Installer (Navidrome+FFmpeg)" -ForegroundColor Cyan
     Write-Host "============================================================" -ForegroundColor Cyan
 
     if (-not $InstallDir) {
-        $InstallDir = if (Test-Path "D:\") { "D:\XingXian-Server" } else { Join-Path $env:LOCALAPPDATA "XingXian-Server" }
+        $InstallDir = if (Test-Path "D:\") { "D:\StarChord-Server" } else { Join-Path $env:LOCALAPPDATA "StarChord-Server" }
     }
 
     if (-not $MusicFolder) {
@@ -189,7 +189,7 @@ heartbeatInterval = 30
 heartbeatTimeout = 90
 
 [[proxies]]
-name = "xingxian-navidrome"
+name = "starchord-navidrome"
 type = "tcp"
 localIP = "127.0.0.1"
 localPort = $LocalNavidromePort
@@ -232,7 +232,7 @@ if (-not (Get-Process -Name 'frpc' -ErrorAction SilentlyContinue)) {
 @echo off
 taskkill /F /IM navidrome.exe >nul 2>&1
 taskkill /F /IM frpc.exe >nul 2>&1
-echo Stopped XingXian Music Server.
+echo Stopped StarChord Music Server.
 "@
     Write-Utf8NoBom -Path (Join-Path $InstallDir "stop.bat") -Content $stopBat
 
@@ -240,12 +240,12 @@ echo Stopped XingXian Music Server.
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir "start-hidden.ps1")
 
     if (-not $SkipAutoStart) {
-        Write-Host "[6/6] Registering logon auto-start task (XingXianMusicServer)..." -ForegroundColor Yellow
+        Write-Host "[6/6] Registering logon auto-start task (StarChordMusicServer)..." -ForegroundColor Yellow
         try {
             $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'start-hidden.ps1')`""
             $trigger = New-ScheduledTaskTrigger -AtLogOn
             $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
-            Register-ScheduledTask -TaskName "XingXianMusicServer" -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
+            Register-ScheduledTask -TaskName "StarChordMusicServer" -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
             Write-Host "  Auto-start registered." -ForegroundColor Green
         } catch {
             Write-Host "  Skipped Task Scheduler (run start-hidden.ps1 manually if needed)." -ForegroundColor DarkYellow
@@ -278,7 +278,7 @@ echo Stopped XingXian Music Server.
         Write-Host ""
         Write-Host "Next Steps:" -ForegroundColor Cyan
         Write-Host "  1. Open http://127.0.0.1:${LocalNavidromePort} in browser to create your admin username & password."
-        Write-Host "  2. In XingXian App -> Settings -> Remote Library -> Add Navidrome:"
+        Write-Host "  2. In StarChord App -> Settings -> Remote Library -> Add Navidrome:"
         Write-Host "     URL: http://${VpsHost}:${RemoteMusicPort}"
         Write-Host "     Username & Password: the account created in step 1."
         Write-Host "  3. Raw quality streams original files directly; 320/192/128 kbps transcode on demand via FFmpeg (cache capped at 100MB)."
@@ -298,7 +298,9 @@ echo Stopped XingXian Music Server.
     }
 }
 
+Set-Alias -Name Install-XingXianPC -Value Install-StarChordPC -Scope Global -ErrorAction SilentlyContinue
+
 # Only auto-invoke interactively if executed directly as a local .ps1 script file (not via irm | iex)
 if ($PSCommandPath -and $MyInvocation.InvocationName -ne '.') {
-    Install-XingXianPC
+    Install-StarChordPC
 }
