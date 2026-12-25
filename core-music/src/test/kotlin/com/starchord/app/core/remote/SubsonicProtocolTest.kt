@@ -307,4 +307,53 @@ class SubsonicProtocolTest {
         assertEquals(14, track.playCount)
         assertEquals(2003, track.year)
     }
+
+    @Test
+    fun `appends timeOffset for transcoded MP3 streams only and repairs GBK mojibake in Subsonic responses`() {
+        val offsetMp3 = SubsonicProtocol.buildStreamUrlForPolicy(
+            server = server,
+            songId = "s-42",
+            policy = CellularBitratePolicy.BALANCED_192,
+            saltOverride = "fixed",
+            timeOffsetSeconds = 109
+        )
+        assertTrue(offsetMp3.contains("format=mp3"))
+        assertTrue(offsetMp3.contains("maxBitRate=192"))
+        assertTrue(offsetMp3.contains("timeOffset=109"))
+
+        val rawUrl = SubsonicProtocol.buildStreamUrlForPolicy(
+            server = server,
+            songId = "s-42",
+            policy = CellularBitratePolicy.RAW_LOSSLESS,
+            saltOverride = "fixed",
+            timeOffsetSeconds = 109
+        )
+        assertTrue(rawUrl.contains("format=raw"))
+        assertFalse(rawUrl.contains("timeOffset="))
+
+        val mojibakeJson = """
+            {
+              "subsonic-response": {
+                "status": "ok",
+                "searchResult3": {
+                  "song": [
+                    {
+                      "id": "m1",
+                      "title": "ÑÌ»¨Ò×Àä",
+                      "artist": "ÖÜ½ÜÂ×",
+                      "album": "¿çÊ±´ú",
+                      "duration": 263,
+                      "suffix": "mp3",
+                      "bitRate": 320
+                    }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+        val repaired = SubsonicProtocol.parseSearchSongs(mojibakeJson, server, isOnWifi = true).single()
+        assertEquals("烟花易冷", repaired.title)
+        assertEquals("周杰伦", repaired.artist)
+        assertEquals("跨时代", repaired.album)
+    }
 }

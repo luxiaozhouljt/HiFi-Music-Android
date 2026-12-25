@@ -41,7 +41,8 @@ data class PersistedAppState(
     val bassBoostStrength: Int = 450,
     val stereoBalance: Float = 0f,
     val localMinDurationMs: Long = 15_000L,
-    val excludedFolders: Set<String> = emptySet()
+    val excludedFolders: Set<String> = emptySet(),
+    val feedbackEndpointUrl: String = ""
 )
 
 @Serializable

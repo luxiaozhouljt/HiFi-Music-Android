@@ -41,8 +41,13 @@ android {
         applicationId = "com.starchord.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "4.5.0"
+        versionCode = 18
+        versionName = "4.6.0"
+
+        val fixedFeedbackUrl = (project.findProperty("starchord.defaultFeedbackUrl") as? String
+            ?: System.getenv("STARCHORD_DEFAULT_FEEDBACK_URL")
+            ?: "").replace("\"", "\\\"")
+        buildConfigField("String", "DEFAULT_FEEDBACK_URL", "\"$fixedFeedbackUrl\"")
 
         vectorDrawables {
             useSupportLibrary = true

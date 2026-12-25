@@ -35,6 +35,10 @@ import com.starchord.app.core.model.TrackSourceType
 import com.starchord.app.core.model.UserPlaylist
 import com.starchord.app.core.playlist.PlaylistParser
 import com.starchord.app.core.queue.PlaybackQueueEngine
+import com.starchord.app.core.text.MojibakeRepair
+import com.starchord.app.data.FeedbackCategory
+import com.starchord.app.data.FeedbackClient
+import com.starchord.app.data.FeedbackSubmitResult
 import com.starchord.app.data.LocalMusicScanner
 import com.starchord.app.data.NetworkQualityDetector
 import com.starchord.app.data.PersistedAppState
@@ -143,6 +147,8 @@ data class MusicUiState(
     val offlineCacheLimit: OfflineCacheLimitPolicy = OfflineCacheLimitPolicy.GB_2,
     val preCacheProgress: OfflinePreCacheProgress = OfflinePreCacheProgress(),
     val isClearingCache: Boolean = false,
+    val feedbackEndpointUrl: String = "",
+    val isSubmittingFeedback: Boolean = false,
 
     val bannerMessage: String? = null
 ) {
@@ -182,6 +188,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var persistedCache = PersistedAppState()
     private var isInternalMediaSync = false
     private var lastSavedPosMs = 0L
+    private var transcodeSeekOffsetMs = 0L
     private var queueOnWifi: Boolean? = null
     private val connectivity = app.getSystemService(ConnectivityManager::class.java)
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -236,7 +243,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (!state.usingOriginalOnce && state.playbackError == null && state.originalOffer == null &&
             controller.playbackState != Player.STATE_ENDED && needsUpdate(track)
         ) {
-            syncQueueToController(state.queueState, controller.currentPosition, controller.playWhenReady)
+            syncQueueToController(state.queueState, currentEffectivePositionMs(), controller.playWhenReady)
         } else if (state.queueState.tracks.any { it.stableKey != track.stableKey && needsUpdate(it) }) {
             updateControllerQueuePreservingCurrent(state.queueState, refreshUrls = true)
         }
@@ -337,8 +344,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             )
             PlaybackServiceBridge.setStereoBalance(saved.stereoBalance)
 
-            val restoredImported = saved.playlists.flatMap { it.importedTracks }
-            val restoredRemote = saved.remoteTracksCache
+            val restoredImported = saved.playlists.flatMap { it.importedTracks }.map(::repairTrackMetadata)
+            val restoredRemoteRaw = saved.remoteTracksCache
+            val restoredRemote = restoredRemoteRaw.map(::repairTrackMetadata)
+            val repairedRemoteCatalog = restoredRemote != restoredRemoteRaw
             val merged = TrackLibraryEngine.deduplicate(restoredRemote + restoredImported)
 
             // Migrate any pre-v4.0.2 salted Navidrome keys cleanly so existing user data survives upgrade
@@ -386,8 +395,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             )
             persistedCache = migratedState
 
-            if (saved.remoteTracksCache.isNotEmpty()) {
-                // Ensure split v3 files are populated on first launch after upgrade
+            if (saved.remoteTracksCache.isNotEmpty() || repairedRemoteCatalog) {
+                // Ensure split v3 files are populated on first launch after upgrade or mojibake repair
                 launch {
                     runCatching { stateRepo.saveRemoteCatalog(restoredRemote) }
                     runCatching { stateRepo.saveLightState(migratedState) }
@@ -467,6 +476,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     cachedTrackKeys = cachedKeys,
                     offlineCacheQuality = saved.offlineCacheQuality,
                     offlineCacheLimit = saved.offlineCacheLimit,
+                    feedbackEndpointUrl = saved.feedbackEndpointUrl,
                     stereoBalance = saved.stereoBalance.coerceIn(-1f, 1f),
                     isOnWifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
                 )
@@ -529,8 +539,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             -1
         }
         val updatedQueue = if (matchedIndex >= 0) queueEngine.playAt(queue, matchedIndex) else queue
-        val pos = controller.currentPosition.coerceAtLeast(0L)
-        val dur = controller.duration.takeIf { it > 0L } ?: updatedQueue.currentTrack?.durationMs ?: 0L
+        val offsetMs = extractMediaItemTimeOffsetMs(controller.currentMediaItem)
+        transcodeSeekOffsetMs = offsetMs
+        val trackDur = updatedQueue.currentTrack?.durationMs ?: 0L
+        val dur = if (offsetMs > 0L && trackDur > 0L) trackDur else controller.duration.takeIf { it > 0L } ?: trackDur
+        val pos = (offsetMs + controller.currentPosition.coerceAtLeast(0L)).let {
+            if (dur > 0L) it.coerceAtMost(dur) else it
+        }
 
         _playbackProgress.update {
             it.copy(positionMs = pos, durationMs = dur)
@@ -553,10 +568,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             while (isActive) {
                 val controller = mediaController
                 if (controller != null) {
-                    val pos = controller.currentPosition.coerceAtLeast(0L)
-                    val dur = controller.duration.takeIf { it > 0L }
-                        ?: _uiState.value.currentTrack?.durationMs
-                        ?: 0L
+                    val baseOffset = transcodeSeekOffsetMs
+                    val rawPos = controller.currentPosition.coerceAtLeast(0L)
+                    val trackDur = _uiState.value.currentTrack?.durationMs ?: 0L
+                    val dur = if (baseOffset > 0L && trackDur > 0L) {
+                        trackDur
+                    } else {
+                        controller.duration.takeIf { it > 0L } ?: trackDur
+                    }
+                    val pos = (baseOffset + rawPos).let { if (dur > 0L) it.coerceAtMost(dur) else it }
                     val buffering = controller.playbackState == Player.STATE_BUFFERING
                     _playbackProgress.update { p ->
                         val nextBps = if (buffering) p.networkBytesPerSec else 0L
@@ -837,8 +857,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         when {
             state.playbackError != null -> retryCurrentTrack()
             controller.playbackState == Player.STATE_ENDED -> {
-                controller.seekTo(0L)
-                controller.play()
+                if (transcodeSeekOffsetMs > 0L) {
+                    seekTo(0L)
+                } else {
+                    controller.seekTo(0L)
+                    controller.play()
+                }
             }
             !controller.playWhenReady -> togglePlayPause()
             // A stream being prepared, buffered or waiting for audio focus will resume on its own.
@@ -895,6 +919,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 )
             } else {
                 if (controller.playbackState == Player.STATE_IDLE || controller.playbackState == Player.STATE_ENDED) {
+                    if (controller.playbackState == Player.STATE_ENDED && transcodeSeekOffsetMs > 0L) {
+                        seekTo(0L)
+                        PlaybackServiceBridge.requestNotificationRefresh()
+                        return
+                    }
                     controller.prepare()
                     if (controller.playbackState == Player.STATE_ENDED) {
                         controller.seekTo(0L)
@@ -907,8 +936,47 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun seekTo(positionMs: Long) {
-        val clamped = positionMs.coerceAtLeast(0L)
-        mediaController?.seekTo(clamped)
+        val state = _uiState.value
+        val track = state.currentTrack
+        val dur = _playbackProgress.value.durationMs.coerceAtLeast(track?.durationMs ?: 0L)
+        val clamped = positionMs.coerceAtLeast(0L).let { if (dur > 0L) it.coerceAtMost(dur) else it }
+        val controller = mediaController
+
+        if (controller != null && track != null && controller.mediaItemCount > 0 &&
+            isUncachedNavidromeTranscode(track, state) &&
+            (!controller.isCurrentMediaItemSeekable || transcodeSeekOffsetMs > 0L)
+        ) {
+            val targetSec = (clamped / 1000L).toInt().coerceAtLeast(0)
+            val newOffsetMs = targetSec * 1000L
+            val onWifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
+            val completeCacheMap = AudioCacheHolder.buildCompleteCacheKeyMap(app)
+            val offsetItem = buildMediaItem(
+                track = track,
+                servers = state.remoteServers,
+                isOnWifi = onWifi,
+                completeCacheMap = completeCacheMap,
+                timeOffsetSeconds = targetSec
+            )
+            val curIdx = controller.currentMediaItemIndex
+            val shouldPlay = controller.playWhenReady || controller.isPlaying || controller.playbackState == Player.STATE_ENDED
+            isInternalMediaSync = true
+            try {
+                transcodeSeekOffsetMs = newOffsetMs
+                controller.replaceMediaItem(curIdx, offsetItem)
+                controller.seekTo(curIdx, 0L)
+                controller.playWhenReady = shouldPlay
+                controller.prepare()
+            } finally {
+                isInternalMediaSync = false
+            }
+            _playbackProgress.update { it.copy(positionMs = newOffsetMs, durationMs = dur) }
+            lastSavedPosMs = newOffsetMs
+            persistPlaybackContextAsync()
+            return
+        }
+
+        transcodeSeekOffsetMs = 0L
+        controller?.seekTo(clamped)
         _playbackProgress.update { it.copy(positionMs = clamped) }
         lastSavedPosMs = clamped
         persistPlaybackContextAsync()
@@ -924,7 +992,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun skipPrevious() {
-        val pos = mediaController?.currentPosition ?: _playbackProgress.value.positionMs
+        val pos = currentEffectivePositionMs()
         val res = queueEngine.previous(_uiState.value.queueState, currentPositionMs = pos)
         if (res.shouldRestartCurrent) {
             seekTo(0L)
@@ -988,12 +1056,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         if (updated.isEmpty) {
+            transcodeSeekOffsetMs = 0L
             isInternalMediaSync = true
             controller?.stop()
             controller?.clearMediaItems()
             isInternalMediaSync = false
             _uiState.update { it.copy(isPlaying = false, isBuffering = false, currentLyrics = ParsedLyrics()) }
         } else if (removingCurrent) {
+            transcodeSeekOffsetMs = 0L
             syncQueueToController(updated, startPositionMs = 0L, playWhenReady = wasPlaying)
             updated.currentTrack?.let { loadLyricsFor(it) }
         } else {
@@ -1016,6 +1086,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun playOriginalOnce(offer: OriginalQualityOffer) {
         if (_uiState.value.originalOffer !== offer) return
         if (PlaybackServiceBridge.streamRecovery.accept(offer)) {
+            transcodeSeekOffsetMs = 0L
             _uiState.update { it.copy(playbackError = null) }
         }
     }
@@ -1054,7 +1125,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         viewModelScope.launch { mutateAndSaveLightState { it.copy(remoteServers = servers) } }
-        val pos = mediaController?.currentPosition?.coerceAtLeast(0L) ?: _playbackProgress.value.positionMs
+        val pos = currentEffectivePositionMs()
         syncQueueToController(state.queueState, startPositionMs = pos, playWhenReady = true)
     }
 
@@ -1074,6 +1145,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (updated == server && !state.usingOriginalOnce && state.playbackError == null) return
         val servers = state.remoteServers.map { if (it.id == updated.id) updated else it }
         val wifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
+        val resumePosMs = currentEffectivePositionMs()
         _uiState.update { it.copy(remoteServers = servers, isOnWifi = wifi) }
         viewModelScope.launch { mutateAndSaveLightState { it.copy(remoteServers = servers) } }
         if (state.usingOriginalOnce || state.playbackError != null ||
@@ -1081,7 +1153,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         ) {
             mediaController?.let { controller ->
                 _uiState.update { it.copy(playbackError = null) }
-                syncQueueToController(state.queueState, controller.currentPosition, controller.playWhenReady || state.playbackError != null)
+                syncQueueToController(state.queueState, resumePosMs, controller.playWhenReady || state.playbackError != null)
             }
         }
     }
@@ -1539,7 +1611,85 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(bannerMessage = null) }
     }
 
+    fun resolveDefaultFeedbackEndpoint(): String {
+        val state = _uiState.value
+        return FeedbackClient.resolveDefaultEndpoint(state.feedbackEndpointUrl, state.remoteServers)
+    }
+
+    fun submitFeedback(
+        endpointUrl: String,
+        category: FeedbackCategory,
+        title: String,
+        detail: String,
+        contact: String,
+        includeDeviceContext: Boolean,
+        onResult: (FeedbackSubmitResult) -> Unit
+    ) {
+        if (_uiState.value.isSubmittingFeedback) return
+        val normalizedEndpoint = FeedbackClient.normalizeEndpointUrl(endpointUrl)
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmittingFeedback = true) }
+            try {
+                if (normalizedEndpoint.isNotEmpty() && normalizedEndpoint != _uiState.value.feedbackEndpointUrl) {
+                    mutateAndSaveLightState { it.copy(feedbackEndpointUrl = normalizedEndpoint) }
+                    _uiState.update { it.copy(feedbackEndpointUrl = normalizedEndpoint) }
+                }
+                val result = FeedbackClient.submit(
+                    endpointUrl = normalizedEndpoint,
+                    category = category,
+                    title = title,
+                    detail = detail,
+                    contact = contact,
+                    includeDeviceContext = includeDeviceContext,
+                    currentTrack = _uiState.value.currentTrack
+                )
+                _uiState.update { it.copy(bannerMessage = result.message) }
+                onResult(result)
+            } finally {
+                _uiState.update { it.copy(isSubmittingFeedback = false) }
+            }
+        }
+    }
+
     // ==================== Internal Helpers ====================
+
+    private fun repairTrackMetadata(track: Track): Track {
+        val fixedTitle = MojibakeRepair.fixGbkMojibake(track.title)
+        val fixedArtist = MojibakeRepair.fixGbkMojibake(track.artist)
+        val fixedAlbum = MojibakeRepair.fixGbkMojibake(track.album)
+        val fixedGenre = MojibakeRepair.fixGbkMojibake(track.genre)
+        return if (fixedTitle == track.title && fixedArtist == track.artist &&
+            fixedAlbum == track.album && fixedGenre == track.genre
+        ) {
+            track
+        } else {
+            track.copy(title = fixedTitle, artist = fixedArtist, album = fixedAlbum, genre = fixedGenre)
+        }
+    }
+
+    private fun extractMediaItemTimeOffsetMs(item: MediaItem?): Long {
+        val sec = item?.localConfiguration?.uri?.getQueryParameter("timeOffset")?.toLongOrNull() ?: 0L
+        return (sec * 1000L).coerceAtLeast(0L)
+    }
+
+    private fun currentEffectivePositionMs(): Long {
+        val controller = mediaController
+        val fromController = if (controller != null && controller.mediaItemCount > 0) {
+            transcodeSeekOffsetMs + controller.currentPosition.coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        return fromController.takeIf { it > 0L } ?: _playbackProgress.value.positionMs.coerceAtLeast(0L)
+    }
+
+    private fun isUncachedNavidromeTranscode(track: Track, state: MusicUiState): Boolean {
+        if (track.sourceType != TrackSourceType.NAVIDROME_SUBSONIC) return false
+        if (track.stableKey in state.cachedTrackKeys) return false
+        if (state.usingOriginalOnce) return false
+        val server = state.remoteServers.firstOrNull { it.id == track.remoteServerId } ?: return false
+        val onWifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
+        return server.streamPolicy(onWifi) != CellularBitratePolicy.RAW_LOSSLESS
+    }
 
     private suspend fun mutateAndSaveLightState(transform: (PersistedAppState) -> PersistedAppState) {
         val next = stateRepo.updateLightState(transform)
@@ -1703,9 +1853,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         track: Track,
         servers: List<RemoteServerConfig>,
         isOnWifi: Boolean,
-        completeCacheMap: Map<String, String>
+        completeCacheMap: Map<String, String>,
+        timeOffsetSeconds: Int = 0
     ): MediaItem {
-        val spec = AudioCacheHolder.resolveStreamSpecFast(track, servers, isOnWifi, completeCacheMap)
+        val spec = AudioCacheHolder.resolveStreamSpecFast(
+            track = track,
+            servers = servers,
+            isOnWifi = isOnWifi,
+            completeCacheKeyMap = completeCacheMap,
+            timeOffsetSeconds = timeOffsetSeconds
+        )
         val metadata = MediaMetadata.Builder()
             .setTitle(track.title)
             .setDisplayTitle(track.title)
@@ -1814,13 +1971,32 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val (orderedTracks, targetIndex) = computeOrderedQueue(queue)
         val servers = _uiState.value.remoteServers
         val completeCacheMap = AudioCacheHolder.buildCompleteCacheKeyMap(app)
-        val mediaItems = orderedTracks.map { buildMediaItem(it, servers, onWifi, completeCacheMap) }
+        val safeStartMs = startPositionMs.coerceAtLeast(0L)
+        val activeTrack = orderedTracks[targetIndex]
+        val activeIsUncachedTranscode = activeTrack.sourceType == TrackSourceType.NAVIDROME_SUBSONIC &&
+            activeTrack.stableKey !in completeCacheMap &&
+            servers.firstOrNull { it.id == activeTrack.remoteServerId }?.streamPolicy(onWifi) != CellularBitratePolicy.RAW_LOSSLESS
+
+        val useServerTimeOffset = activeIsUncachedTranscode && safeStartMs >= 1_000L
+        val offsetSec = if (useServerTimeOffset) (safeStartMs / 1000L).toInt() else 0
+        val playerStartMs = if (useServerTimeOffset) 0L else safeStartMs
+
+        val mediaItems = orderedTracks.mapIndexed { idx, track ->
+            buildMediaItem(
+                track = track,
+                servers = servers,
+                isOnWifi = onWifi,
+                completeCacheMap = completeCacheMap,
+                timeOffsetSeconds = if (idx == targetIndex) offsetSec else 0
+            )
+        }
 
         isInternalMediaSync = true
         try {
+            transcodeSeekOffsetMs = if (useServerTimeOffset) offsetSec * 1000L else 0L
             controller.shuffleModeEnabled = false
             controller.repeatMode = playerRepeatModeFor(queue.mode)
-            controller.setMediaItems(mediaItems, targetIndex, startPositionMs.coerceAtLeast(0L))
+            controller.setMediaItems(mediaItems, targetIndex, playerStartMs)
             controller.playWhenReady = playWhenReady
             if (playWhenReady) {
                 // Restoring a paused queue must not download audio or raise a quality prompt.
@@ -1885,6 +2061,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (isInternalMediaSync || mediaItem == null) return
+            transcodeSeekOffsetMs = extractMediaItemTimeOffsetMs(mediaItem)
             val targetKey = mediaItem.mediaId
             val current = _uiState.value.queueState
             val queueIdx = current.tracks.indexOfFirst { it.stableKey == targetKey }

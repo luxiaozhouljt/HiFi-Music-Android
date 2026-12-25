@@ -3,15 +3,18 @@ package com.starchord.app.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -24,18 +27,23 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Feedback
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,9 +60,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.starchord.app.BuildConfig
+import com.starchord.app.data.FeedbackCategory
+import com.starchord.app.data.FeedbackSubmitResult
 import com.starchord.app.ui.theme.VinylColors
 import com.starchord.app.viewmodel.MusicUiState
 
@@ -62,14 +73,25 @@ import com.starchord.app.viewmodel.MusicUiState
 fun SettingsScreen(
     uiState: MusicUiState,
     notificationsEnabled: Boolean,
+    defaultFeedbackEndpoint: String,
     onBack: () -> Unit,
     onOpenRemoteServers: () -> Unit,
     onScanLocal: () -> Unit,
     onOpenScanFilters: () -> Unit,
     onConfigureNotifications: () -> Unit,
+    onSubmitFeedback: (
+        endpointUrl: String,
+        category: FeedbackCategory,
+        title: String,
+        detail: String,
+        contact: String,
+        includeDeviceContext: Boolean,
+        onResult: (FeedbackSubmitResult) -> Unit
+    ) -> Unit,
     onOpenAbout: () -> Unit
 ) {
     var showLocalScan by rememberSaveable { mutableStateOf(false) }
+    var showFeedback by rememberSaveable { mutableStateOf(false) }
 
     SettingsPage(title = "设置", onBack = onBack) {
         item(key = "sources") {
@@ -98,6 +120,12 @@ fun SettingsScreen(
         }
         item(key = "about") {
             SettingsSection("关于")
+            SettingsMenuRow(
+                icon = Icons.Outlined.Feedback,
+                title = "反馈与建议",
+                value = "Bug / 缺歌",
+                onClick = { showFeedback = true }
+            )
             SettingsMenuRow(
                 icon = Icons.Outlined.Album,
                 title = "关于星弦",
@@ -130,6 +158,19 @@ fun SettingsScreen(
             onDismiss = { showLocalScan = false },
             onScanLocal = onScanLocal,
             onOpenScanFilters = onOpenScanFilters
+        )
+    }
+
+    if (showFeedback) {
+        FeedbackSheet(
+            defaultEndpoint = defaultFeedbackEndpoint,
+            isSubmitting = uiState.isSubmittingFeedback,
+            onDismiss = { showFeedback = false },
+            onSubmit = { endpoint, category, title, detail, contact, includeCtx ->
+                onSubmitFeedback(endpoint, category, title, detail, contact, includeCtx) { res ->
+                    if (res.ok) showFeedback = false
+                }
+            }
         )
     }
 }
@@ -280,6 +321,240 @@ private fun LocalScanSheet(
                 enabled = !uiState.isScanningLocal
             ) {
                 Text(if (uiState.isScanningLocal) "扫描中…" else "扫描本机音乐")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FeedbackSheet(
+    defaultEndpoint: String,
+    isSubmitting: Boolean,
+    onDismiss: () -> Unit,
+    onSubmit: (
+        endpointUrl: String,
+        category: FeedbackCategory,
+        title: String,
+        detail: String,
+        contact: String,
+        includeDeviceContext: Boolean
+    ) -> Unit
+) {
+    var category by rememberSaveable { mutableStateOf(FeedbackCategory.BUG) }
+    var bugDetail by rememberSaveable { mutableStateOf("") }
+    var songTitle by rememberSaveable { mutableStateOf("") }
+    var songArtist by rememberSaveable { mutableStateOf("") }
+    var songNote by rememberSaveable { mutableStateOf("") }
+    var contact by rememberSaveable { mutableStateOf("") }
+    var includeContext by rememberSaveable { mutableStateOf(true) }
+    var endpointUrl by rememberSaveable(defaultEndpoint) { mutableStateOf(defaultEndpoint) }
+    var showEndpointEditor by rememberSaveable { mutableStateOf(defaultEndpoint.isBlank()) }
+
+    val canSubmit = !isSubmitting && endpointUrl.isNotBlank() && when (category) {
+        FeedbackCategory.BUG -> bugDetail.trim().length >= 3
+        FeedbackCategory.MISSING_SONG -> songTitle.trim().isNotEmpty()
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = VinylColors.Panel
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 22.dp, end = 22.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "反馈与建议",
+                fontFamily = FontFamily.Serif,
+                style = MaterialTheme.typography.titleLarge,
+                color = VinylColors.Ink
+            )
+
+            // Two-tab category switcher
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .background(VinylColors.ElevatedCard)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                FeedbackCategory.entries.forEach { cat ->
+                    val selected = cat == category
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(CircleShape)
+                            .background(if (selected) VinylColors.Accent else androidx.compose.ui.graphics.Color.Transparent)
+                            .clickable(role = Role.Tab) { category = cat }
+                            .padding(vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = cat.label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (selected) VinylColors.OnAccent else VinylColors.SecondaryInk
+                        )
+                    }
+                }
+            }
+
+            if (category == FeedbackCategory.BUG) {
+                OutlinedTextField(
+                    value = bugDetail,
+                    onValueChange = { bugDetail = it },
+                    label = { Text("遇到的问题或复现步骤") },
+                    placeholder = { Text("例如：在播放页切换 192k 音质后无法拖动进度条…") },
+                    minLines = 3,
+                    maxLines = 6,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = contact,
+                    onValueChange = { contact = it },
+                    label = { Text("称呼或联系方式（选填）") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { includeContext = !includeContext }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(checked = includeContext, onCheckedChange = { includeContext = it })
+                    Text(
+                        text = "附带版本、机型与当前曲目信息（不含账号密码）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VinylColors.SecondaryInk,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else {
+                OutlinedTextField(
+                    value = songTitle,
+                    onValueChange = { songTitle = it },
+                    label = { Text("歌曲名称") },
+                    placeholder = { Text("例如：晴天") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = songArtist,
+                    onValueChange = { songArtist = it },
+                    label = { Text("歌手名（选填）") },
+                    placeholder = { Text("例如：周杰伦") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = songNote,
+                    onValueChange = { songNote = it },
+                    label = { Text("备注：专辑 / Live 版本（选填）") },
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            // Collapsible feedback endpoint bar (auto-derived from server domain, editable for custom VPS)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(VinylColors.ElevatedCard)
+                    .clickable { showEndpointEditor = !showEndpointEditor }
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "接收接口",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VinylColors.SecondaryInk
+                    )
+                    Text(
+                        text = endpointUrl.ifBlank { "尚未设置，点击填写反馈接口地址" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (endpointUrl.isBlank()) VinylColors.Rose else VinylColors.Ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                TextButton(
+                    onClick = { showEndpointEditor = !showEndpointEditor },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                ) {
+                    Text(if (showEndpointEditor) "收起" else "修改")
+                }
+            }
+
+            if (showEndpointEditor) {
+                OutlinedTextField(
+                    value = endpointUrl,
+                    onValueChange = { endpointUrl = it },
+                    label = { Text("VPS 反馈接口地址") },
+                    placeholder = { Text("https://music.你的域名.com/api/feedback") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            Button(
+                onClick = {
+                    val titleText = when (category) {
+                        FeedbackCategory.BUG -> bugDetail.trim().lineSequence().firstOrNull().orEmpty().take(60)
+                        FeedbackCategory.MISSING_SONG -> listOf(songTitle.trim(), songArtist.trim())
+                            .filter { it.isNotEmpty() }
+                            .joinToString(" - ")
+                    }
+                    val detailText = when (category) {
+                        FeedbackCategory.BUG -> bugDetail.trim()
+                        FeedbackCategory.MISSING_SONG -> buildString {
+                            append("歌名：").append(songTitle.trim())
+                            if (songArtist.isNotBlank()) append("\n歌手：").append(songArtist.trim())
+                            if (songNote.isNotBlank()) append("\n备注：").append(songNote.trim())
+                        }
+                    }
+                    onSubmit(
+                        endpointUrl.trim(),
+                        category,
+                        titleText,
+                        detailText,
+                        contact.trim(),
+                        category == FeedbackCategory.BUG && includeContext
+                    )
+                },
+                enabled = canSubmit,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                if (isSubmitting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = VinylColors.OnAccent
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("提交中…")
+                } else {
+                    Text(if (category == FeedbackCategory.BUG) "提交 Bug 反馈" else "提交缺歌登记")
+                }
             }
         }
     }

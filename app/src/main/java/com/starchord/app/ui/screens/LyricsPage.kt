@@ -1,5 +1,10 @@
 package com.starchord.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -14,17 +19,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,7 +49,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -117,17 +131,15 @@ internal fun LyricsPage(
 }
 
 @Composable
-private fun LyricsCaption(caption: String, preview: LyricLine? = null, onJump: () -> Unit = {}) {
-    // Keep the preview time and seek action above the text, never across the highlighted line.
-    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-        if (preview == null) {
-            Text(
-                text = caption, style = MaterialTheme.typography.bodyLarge, color = VinylColors.SecondaryInk,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-        } else {
-            TextButton(onClick = onJump) { Text("跳转至 ${Track.formatDuration(preview.timeMs)}") }
-        }
+private fun LyricsCaption(caption: String) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
+        Text(
+            text = caption,
+            style = MaterialTheme.typography.bodyLarge,
+            color = VinylColors.SecondaryInk,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
     HorizontalDivider(color = VinylColors.HairlineBorder)
 }
@@ -163,7 +175,7 @@ private fun SyncedLyrics(
         onSeekTo(line.timeMs)
     }
     val preview = if (previewing) lines.getOrNull(previewIndex) else null
-    LyricsCaption(caption, preview) { preview?.let { seek(it) } }
+    LyricsCaption(caption)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
@@ -181,11 +193,13 @@ private fun SyncedLyrics(
                 val active = index == activeIndex
                 val selected = previewing && index == previewIndex
                 Column(
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(12.dp))
+                        .then(if (selected) Modifier.background(VinylColors.Panel.copy(alpha = 0.50f)) else Modifier)
                         .clickable(onClickLabel = "从这句播放") { seek(line) }
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                        .padding(horizontal = 36.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -194,19 +208,91 @@ private fun SyncedLyrics(
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.headlineMedium,
                         fontSize = if (active) 22.sp else 18.sp,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (active || selected) FontWeight.Bold else FontWeight.Medium,
                         lineHeight = 31.sp,
                         color = when {
                             active -> VinylColors.Accent
-                            selected || abs(index - activeIndex) == 1 -> VinylColors.Ink
+                            selected -> VinylColors.Ink
+                            abs(index - activeIndex) == 1 -> VinylColors.Ink.copy(alpha = 0.82f)
                             else -> VinylColors.SecondaryInk
                         }
                     )
                     line.secondaryText?.takeIf { it.isNotBlank() }?.let { translation ->
                         Text(
-                            translation, textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.bodyMedium, lineHeight = 21.sp,
+                            translation,
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodyMedium,
+                            lineHeight = 21.sp,
                             color = VinylColors.SecondaryInk
+                        )
+                    }
+                }
+            }
+        }
+
+        // Center horizontal seek cursor line when scrolling lyrics
+        AnimatedVisibility(
+            visible = previewing && preview != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+        ) {
+            preview?.let { target ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = VinylColors.Panel.copy(alpha = 0.94f),
+                        border = BorderStroke(0.8.dp, VinylColors.Accent.copy(alpha = 0.65f))
+                    ) {
+                        Text(
+                            text = Track.formatDuration(target.timeMs),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.sp
+                            ),
+                            color = VinylColors.Accent,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(1.2.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        VinylColors.Accent.copy(alpha = 0.72f),
+                                        VinylColors.Accent.copy(alpha = 0.14f),
+                                        VinylColors.Accent.copy(alpha = 0.72f)
+                                    )
+                                )
+                            )
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(VinylColors.Accent)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = "跳转至 ${Track.formatDuration(target.timeMs)}"
+                            ) { seek(target) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "跳转播放",
+                            tint = VinylColors.OnAccent,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }

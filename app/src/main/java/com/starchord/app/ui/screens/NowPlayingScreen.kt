@@ -216,11 +216,10 @@ fun NowPlayingScreen(
 
     val stage: @Composable (Modifier) -> Unit = { modifier ->
         BoxWithConstraints(modifier.then(stageGesture), contentAlignment = Alignment.Center) {
-            val diameter = minOf(maxWidth * 0.90f, maxHeight * 0.98f, 412.dp)
+            val diameter = minOf(maxWidth * 0.90f, maxHeight * 0.96f, 396.dp)
             Box(
                 modifier = Modifier
                     .size(diameter)
-                    .clip(CircleShape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,

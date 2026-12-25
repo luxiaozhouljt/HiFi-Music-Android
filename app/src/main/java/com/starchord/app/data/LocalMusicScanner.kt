@@ -13,6 +13,7 @@ import com.starchord.app.core.lyrics.LrcParser
 import com.starchord.app.core.model.ParsedLyrics
 import com.starchord.app.core.model.Track
 import com.starchord.app.core.model.TrackSourceType
+import com.starchord.app.core.text.MojibakeRepair
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -102,15 +103,18 @@ object LocalMusicScanner {
                     val mediaId = cursor.getLong(idCol)
                     val durationMs = cursor.getLong(durationCol).coerceAtLeast(0L)
                     val displayName = cursor.getString(displayNameCol).orEmpty()
-                    val title = cursor.getString(titleCol)?.trim()
+                    val rawTitle = cursor.getString(titleCol)?.trim()
                         ?.takeIf { it.isNotEmpty() && !it.equals("<unknown>", ignoreCase = true) }
                         ?: displayName.substringBeforeLast('.').ifBlank { "未知曲目" }
-                    val artist = cursor.getString(artistCol)?.trim()
+                    val rawArtist = cursor.getString(artistCol)?.trim()
                         ?.takeIf { it.isNotEmpty() && !it.equals("<unknown>", ignoreCase = true) }
                         ?: "未知艺术家"
-                    val album = cursor.getString(albumCol)?.trim()
+                    val rawAlbum = cursor.getString(albumCol)?.trim()
                         ?.takeIf { it.isNotEmpty() && !it.equals("<unknown>", ignoreCase = true) }
                         ?: "未知专辑"
+                    val title = MojibakeRepair.fixGbkMojibake(rawTitle)
+                    val artist = MojibakeRepair.fixGbkMojibake(rawArtist)
+                    val album = MojibakeRepair.fixGbkMojibake(rawAlbum)
                     val albumId = cursor.getLong(albumIdCol)
                     val mimeType = cursor.getString(mimeCol)
 

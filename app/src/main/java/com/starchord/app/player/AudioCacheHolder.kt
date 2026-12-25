@@ -195,14 +195,15 @@ object AudioCacheHolder {
         track: Track,
         servers: List<RemoteServerConfig>,
         isOnWifi: Boolean,
-        completeCacheKeyMap: Map<String, String>
+        completeCacheKeyMap: Map<String, String>,
+        timeOffsetSeconds: Int = 0
     ): ResolvedStreamSpec {
         if (!track.isRemoteStream) {
             return ResolvedStreamSpec(uri = track.uri, cacheKey = track.stableKey, isAlreadyCached = true)
         }
-        val liveUri = SubsonicProtocol.resolvePlaybackUri(track, servers, isOnWifi)
         val completedKey = completeCacheKeyMap[track.stableKey]
         if (completedKey != null) {
+            val liveUri = SubsonicProtocol.resolvePlaybackUri(track, servers, isOnWifi)
             return ResolvedStreamSpec(uri = liveUri, cacheKey = completedKey, isAlreadyCached = true)
         }
         val variant = if (track.sourceType == TrackSourceType.NAVIDROME_SUBSONIC) {
@@ -211,9 +212,18 @@ object AudioCacheHolder {
         } else {
             "raw"
         }
+        val useServerOffset = timeOffsetSeconds > 0 && variant.startsWith("mp3_")
+        val liveUri = SubsonicProtocol.resolvePlaybackUri(
+            track = track,
+            servers = servers,
+            isOnWifi = isOnWifi,
+            timeOffsetSeconds = if (useServerOffset) timeOffsetSeconds else 0
+        )
+        val baseCacheKey = cacheKeyFor(track, variant)
+        val finalCacheKey = if (useServerOffset) "$baseCacheKey@t$timeOffsetSeconds" else baseCacheKey
         return ResolvedStreamSpec(
             uri = liveUri,
-            cacheKey = cacheKeyFor(track, variant),
+            cacheKey = finalCacheKey,
             isAlreadyCached = false
         )
     }
@@ -519,7 +529,7 @@ object AudioCacheHolder {
             // Stop at the headers, before the decoder starts filling its playback buffer.
             if (chosen === httpDataSource && dataSpec.key?.startsWith("NAVIDROME_SUBSONIC:") == true &&
                 dataSpec.uri.getQueryParameter("format") == "mp3" &&
-                dataSpec.key?.endsWith(":mp3_${dataSpec.uri.getQueryParameter("maxBitRate")}") == true
+                dataSpec.key?.contains(":mp3_${dataSpec.uri.getQueryParameter("maxBitRate")}") == true
             ) {
                 val type = chosen.responseHeaders.entries.firstOrNull {
                     it.key.equals("Content-Type", ignoreCase = true)

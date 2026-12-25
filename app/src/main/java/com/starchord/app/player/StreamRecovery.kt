@@ -69,9 +69,11 @@ internal class StreamRecovery : Player.Listener {
         dismiss(offer)
         if (current.currentMediaItem != item || current.playerError == null) return false
         val url = item.localConfiguration?.uri.toString().toHttpUrlOrNull() ?: return false
+        val offsetSec = url.queryParameter("timeOffset")?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
         val originalUrl = url.newBuilder()
             .setQueryParameter("format", "raw")
             .removeAllQueryParameters("maxBitRate")
+            .removeAllQueryParameters("timeOffset")
             .build()
         val original = item.buildUpon()
             .setUri(Uri.parse(originalUrl.toString()))
@@ -82,7 +84,7 @@ internal class StreamRecovery : Player.Listener {
         mutableState.value = StreamRecoveryState(playingOriginalKey = item.mediaId)
         val index = current.currentMediaItemIndex
         current.replaceMediaItem(index, original)
-        current.seekTo(index, failedPosition)
+        current.seekTo(index, failedPosition + offsetSec * 1000L)
         current.prepare()
         current.play()
         return true
@@ -112,7 +114,9 @@ internal fun MediaItem.transcodedRate(): Int? {
     if (!mediaId.startsWith("${TrackSourceType.NAVIDROME_SUBSONIC}:")) return null
     if (config.uri.getQueryParameter("format") != "mp3") return null
     val kbps = config.uri.getQueryParameter("maxBitRate")?.toIntOrNull() ?: return null
-    return kbps.takeIf { it > 0 && config.customCacheKey == "$mediaId:mp3_$it" }
+    return kbps.takeIf {
+        it > 0 && (config.customCacheKey == "$mediaId:mp3_$it" || config.customCacheKey?.startsWith("$mediaId:mp3_$it@t") == true)
+    }
 }
 
 @OptIn(UnstableApi::class)

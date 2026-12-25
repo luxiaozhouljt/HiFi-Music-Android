@@ -3,6 +3,7 @@ package com.starchord.app.core.remote
 import com.starchord.app.core.model.RemoteServerConfig
 import com.starchord.app.core.model.Track
 import com.starchord.app.core.model.TrackSourceType
+import com.starchord.app.core.text.MojibakeRepair
 import org.w3c.dom.Element
 import org.xml.sax.InputSource
 import java.io.StringReader
@@ -163,9 +164,9 @@ object WebDavProtocol {
 
             Track(
                 id = "dav_${server.id}_${Track.shortHash(file.absoluteUrl)}",
-                title = title,
-                artist = artist,
-                album = folderLabel,
+                title = MojibakeRepair.fixGbkMojibake(title),
+                artist = MojibakeRepair.fixGbkMojibake(artist),
+                album = MojibakeRepair.fixGbkMojibake(folderLabel),
                 uri = file.absoluteUrl,
                 durationMs = 0L,
                 artworkUri = folderCoverUrl,

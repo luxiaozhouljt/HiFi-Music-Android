@@ -7,6 +7,7 @@ import com.starchord.app.core.model.ParsedLyrics
 import com.starchord.app.core.model.RemoteServerConfig
 import com.starchord.app.core.model.Track
 import com.starchord.app.core.model.TrackSourceType
+import com.starchord.app.core.text.MojibakeRepair
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -105,16 +106,24 @@ object SubsonicProtocol {
         server: RemoteServerConfig,
         songId: String,
         isOnWifi: Boolean,
-        saltOverride: String? = null
+        saltOverride: String? = null,
+        timeOffsetSeconds: Int = 0
     ): String {
-        return buildStreamUrlForPolicy(server, songId, server.streamPolicy(isOnWifi), saltOverride)
+        return buildStreamUrlForPolicy(
+            server = server,
+            songId = songId,
+            policy = server.streamPolicy(isOnWifi),
+            saltOverride = saltOverride,
+            timeOffsetSeconds = timeOffsetSeconds
+        )
     }
 
     fun buildStreamUrlForPolicy(
         server: RemoteServerConfig,
         songId: String,
         policy: CellularBitratePolicy,
-        saltOverride: String? = null
+        saltOverride: String? = null,
+        timeOffsetSeconds: Int = 0
     ): String {
         val params = LinkedHashMap<String, String>()
         params["id"] = songId
@@ -123,6 +132,9 @@ object SubsonicProtocol {
         } else {
             params["format"] = "mp3"
             params["maxBitRate"] = policy.bitrateKbps.toString()
+            if (timeOffsetSeconds > 0) {
+                params["timeOffset"] = timeOffsetSeconds.toString()
+            }
         }
         return buildEndpointUrl(server, "stream.view", params, saltOverride)
     }
@@ -166,7 +178,8 @@ object SubsonicProtocol {
         track: Track,
         servers: List<RemoteServerConfig>,
         isOnWifi: Boolean,
-        saltOverride: String? = null
+        saltOverride: String? = null,
+        timeOffsetSeconds: Int = 0
     ): String {
         if (track.sourceType == TrackSourceType.NAVIDROME_SUBSONIC &&
             !track.remoteServerId.isNullOrBlank() &&
@@ -174,7 +187,7 @@ object SubsonicProtocol {
         ) {
             val server = servers.firstOrNull { it.id == track.remoteServerId }
             if (server != null) {
-                return buildStreamUrl(server, track.remoteSongId, isOnWifi, saltOverride)
+                return buildStreamUrl(server, track.remoteSongId, isOnWifi, saltOverride, timeOffsetSeconds)
             }
         }
         return track.uri
@@ -184,7 +197,8 @@ object SubsonicProtocol {
         track: Track,
         servers: List<RemoteServerConfig>,
         policy: CellularBitratePolicy,
-        saltOverride: String? = null
+        saltOverride: String? = null,
+        timeOffsetSeconds: Int = 0
     ): String {
         if (track.sourceType == TrackSourceType.NAVIDROME_SUBSONIC &&
             !track.remoteServerId.isNullOrBlank() &&
@@ -192,7 +206,7 @@ object SubsonicProtocol {
         ) {
             val server = servers.firstOrNull { it.id == track.remoteServerId }
             if (server != null) {
-                return buildStreamUrlForPolicy(server, track.remoteSongId, policy, saltOverride)
+                return buildStreamUrlForPolicy(server, track.remoteSongId, policy, saltOverride, timeOffsetSeconds)
             }
         }
         return track.uri
@@ -238,8 +252,8 @@ object SubsonicProtocol {
             val id = obj.str("id") ?: return@mapNotNull null
             SubsonicAlbumHeader(
                 id = id,
-                name = obj.str("name") ?: obj.str("title") ?: "未知专辑",
-                artist = obj.str("artist") ?: "未知艺术家",
+                name = MojibakeRepair.fixGbkMojibake(obj.str("name") ?: obj.str("title") ?: "未知专辑"),
+                artist = MojibakeRepair.fixGbkMojibake(obj.str("artist") ?: "未知艺术家"),
                 songCount = obj.intVal("songCount"),
                 coverArtId = obj.str("coverArt"),
                 year = obj.intVal("year")
@@ -256,7 +270,7 @@ object SubsonicProtocol {
         val root = extractEnvelope(rawJson) ?: return emptyList()
         val albumObj = root["album"]?.jsonObject ?: return emptyList()
         val albumId = albumObj.str("id")
-        val albumName = albumObj.str("name") ?: "未知专辑"
+        val albumName = MojibakeRepair.fixGbkMojibake(albumObj.str("name") ?: "未知专辑")
         val albumCover = albumObj.str("coverArt")
         val songs = albumObj["song"] as? JsonArray ?: return emptyList()
         return songs.mapNotNull { elem ->
@@ -300,7 +314,8 @@ object SubsonicProtocol {
                     if (synced) {
                         val timedLines = lineArr.mapNotNull { el ->
                             val o = el as? JsonObject ?: return@mapNotNull null
-                            val text = o.str("value")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                            val rawText = o.str("value")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                            val text = MojibakeRepair.fixGbkMojibake(rawText)
                             val start = (o["start"]?.jsonPrimitive?.longOrNull ?: 0L) + offsetMs
                             LyricLine(timeMs = start.coerceAtLeast(0L), primaryText = text)
                         }.sortedBy { it.timeMs }
@@ -309,14 +324,15 @@ object SubsonicProtocol {
                         val merged = mergeSameTimestampLines(timedLines)
                         if (merged.isNotEmpty()) {
                             return ParsedLyrics(
-                                title = preferred.str("displayTitle"),
-                                artist = preferred.str("displayArtist"),
+                                title = preferred.str("displayTitle")?.let(MojibakeRepair::fixGbkMojibake),
+                                artist = preferred.str("displayArtist")?.let(MojibakeRepair::fixGbkMojibake),
                                 offsetMs = offsetMs,
                                 lines = merged
                             )
                         }
                     } else {
-                        val rawJoined = lineArr.mapNotNull { (it as? JsonObject)?.str("value") }.joinToString("\n")
+                        val rawJoined = lineArr.mapNotNull { (it as? JsonObject)?.str("value") }
+                            .joinToString("\n") { MojibakeRepair.fixGbkMojibake(it) }
                         val parsedLrc = LrcParser.parse(rawJoined)
                         if (!parsedLrc.isEmpty) return parsedLrc
                     }
@@ -327,7 +343,8 @@ object SubsonicProtocol {
         // 2. Classic Subsonic `lyrics` field
         val classicContent = root["lyrics"]?.jsonObject?.str("value")
         if (!classicContent.isNullOrBlank()) {
-            val parsed = LrcParser.parse(classicContent)
+            val repaired = classicContent.lineSequence().joinToString("\n") { MojibakeRepair.fixGbkMojibake(it) }
+            val parsed = LrcParser.parse(repaired)
             if (!parsed.isEmpty) return parsed
         }
         return ParsedLyrics()
@@ -343,9 +360,9 @@ object SubsonicProtocol {
         saltOverride: String? = null
     ): Track? {
         val songId = obj.str("id") ?: return null
-        val title = obj.str("title") ?: "未知曲目"
-        val artist = obj.str("artist") ?: "未知艺术家"
-        val album = obj.str("album") ?: fallbackAlbum
+        val title = MojibakeRepair.fixGbkMojibake(obj.str("title") ?: "未知曲目")
+        val artist = MojibakeRepair.fixGbkMojibake(obj.str("artist") ?: "未知艺术家")
+        val album = MojibakeRepair.fixGbkMojibake(obj.str("album") ?: fallbackAlbum)
         val durationSec = obj["duration"]?.jsonPrimitive?.longOrNull ?: 0L
         val coverId = obj.str("coverArt") ?: fallbackCoverId
         val suffix = obj.str("suffix")
@@ -380,7 +397,7 @@ object SubsonicProtocol {
             trackNumber = trackNum,
             year = year,
             sourceSizeBytes = obj["size"]?.jsonPrimitive?.longOrNull?.coerceAtLeast(0L) ?: 0L,
-            genre = obj.str("genre").orEmpty(),
+            genre = MojibakeRepair.fixGbkMojibake(obj.str("genre").orEmpty()),
             playCount = obj.intVal("playCount").coerceAtLeast(0)
         )
     }

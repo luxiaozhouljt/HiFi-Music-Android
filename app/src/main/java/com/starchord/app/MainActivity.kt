@@ -535,6 +535,7 @@ private fun StarChordApp(
                         SubPage.SETTINGS -> SettingsScreen(
                             uiState = uiState,
                             notificationsEnabled = notificationsEnabled,
+                            defaultFeedbackEndpoint = viewModel.resolveDefaultFeedbackEndpoint(),
                             onBack = ::navigateBackSubPage,
                             onOpenRemoteServers = { openSubPage(SubPage.REMOTE_SERVERS, returnTo = SubPage.SETTINGS) },
                             onScanLocal = {
@@ -553,6 +554,7 @@ private fun StarChordApp(
                                     openNotificationSettings()
                                 }
                             },
+                            onSubmitFeedback = viewModel::submitFeedback,
                             onOpenAbout = { openSubPage(SubPage.ABOUT, returnTo = SubPage.SETTINGS) }
                         )
 

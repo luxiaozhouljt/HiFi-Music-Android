@@ -63,3 +63,24 @@ powershell -ExecutionPolicy Bypass -File .\pc-windows-oneclick.ps1 -MusicFolder 
 3. 类型选 **Navidrome**，填入地址（`http://<云服务器IP>:4533` 或 `https://music.yourdomain.com`）与第 1 步设置的账号密码，点击保存即可自动同步全部曲库与封面！
 
 > 如需在 Linux 电脑 / NAS 上通过 Docker 部署，可直接使用同目录下的 `docker-compose.yml`。
+
+---
+
+## 五、进阶：域名自动 HTTPS 加固 + 轻量反馈接收服务（Bug / 缺歌登记）
+
+若希望把远程服务器稳定分享给亲友使用，同时配合 App 的 **「设置 → 反馈与建议」** 收集 Bug 报告与缺歌清单，推荐按以下 3 步加固：
+
+1. **准备域名并配置 DNS 解析**：
+   - 在域名服务商（阿里云 / 腾讯云 / Cloudflare / Porkbun 等）添加一条 **A 记录**：例如主机记录 `music`，记录值填你的云服务器公网 IP。
+2. **在云服务器运行一键 HTTPS + 反馈服务脚本**：
+   ```bash
+   curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/luxiaozhouljt/StarChord/main/deploy/vps-https-feedback-setup.sh -o vps-https-feedback-setup.sh
+   sudo bash vps-https-feedback-setup.sh --domain music.你的域名.com --mirror https://gh-proxy.com/
+   ```
+   - 如需收到反馈时自动推送到飞书 / 钉钉 / 企业微信群，可额外加 `--webhook "你的机器人Webhook地址"`（Webhook 仅存在 VPS 环境变量里，**绝不写入 APK**）。
+   - 如果暂时还没买域名、想先测试反馈接口，可先跑 `sudo bash vps-https-feedback-setup.sh --ip-only --mirror https://gh-proxy.com/`（监听 `4534` 端口）。
+3. **防火墙收口与最小权限账号**：
+   - 切到 HTTPS 后，在云厂商安全组放行 `80 / 443 / 7000`，**关闭公网 `4533` 与 `4534`**，所有音乐流与反馈统一走 `443` 加密传输；
+   - 在 Navidrome 后台为亲友创建**普通非管理员账号**（严禁把管理员账号密码写进 APK）。
+   - App 填入 `https://music.你的域名.com` 后，「设置 → 反馈与建议」会自动推导 `https://music.你的域名.com/api/feedback` 无需手动填写。
+   - 管理员可随时打开脚本输出的 `https://music.你的域名.com/admin/feedback?token=你的管理Token` 查看或导出全部 Bug 与缺歌清单。
