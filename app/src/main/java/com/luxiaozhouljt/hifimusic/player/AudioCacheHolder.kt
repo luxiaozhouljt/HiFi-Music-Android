@@ -19,6 +19,7 @@ import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import coil3.SingletonImageLoader
 import com.luxiaozhouljt.hifimusic.BuildConfig
+import com.luxiaozhouljt.hifimusic.core.model.CellularBitratePolicy
 import com.luxiaozhouljt.hifimusic.core.model.RemoteServerConfig
 import com.luxiaozhouljt.hifimusic.core.model.Track
 import com.luxiaozhouljt.hifimusic.core.model.TrackSourceType
@@ -257,11 +258,36 @@ object AudioCacheHolder {
         }
     }
 
+    fun resolveOfflineCacheSpec(
+        context: Context,
+        track: Track,
+        servers: List<RemoteServerConfig>,
+        offlineQuality: CellularBitratePolicy
+    ): ResolvedStreamSpec {
+        if (!track.isRemoteStream) {
+            return ResolvedStreamSpec(uri = track.uri, cacheKey = track.stableKey, isAlreadyCached = true)
+        }
+        val uri = SubsonicProtocol.resolveUriForPolicy(track, servers, offlineQuality)
+        val variant = if (track.sourceType == TrackSourceType.NAVIDROME_SUBSONIC) {
+            SubsonicProtocol.buildVariantKeyForPolicy(offlineQuality)
+        } else {
+            "raw"
+        }
+        val targetKey = cacheKeyFor(track, variant)
+        val cache = runCatching { getSimpleCache(context) }.getOrNull()
+        val alreadyDone = cache != null && runCatching { isCacheKeyComplete(cache, targetKey) }.getOrDefault(false)
+        return ResolvedStreamSpec(
+            uri = uri,
+            cacheKey = targetKey,
+            isAlreadyCached = alreadyDone
+        )
+    }
+
     suspend fun preCacheTracks(
         context: Context,
         tracks: List<Track>,
         servers: List<RemoteServerConfig>,
-        isOnWifi: Boolean,
+        offlineQuality: CellularBitratePolicy,
         cancelFlag: AtomicBoolean,
         onProgress: (OfflineCacheProgressUpdate) -> Unit,
         onTrackSucceeded: suspend (Track) -> Unit
@@ -281,7 +307,7 @@ object AudioCacheHolder {
         remoteTracks.forEachIndexed { idx, track ->
             if (cancelFlag.get()) return@withContext succeeded
 
-            val streamSpec = resolveStreamSpec(context, track, servers, isOnWifi)
+            val streamSpec = resolveOfflineCacheSpec(context, track, servers, offlineQuality)
             onProgress(
                 OfflineCacheProgressUpdate(
                     completedTracks = idx,
@@ -335,6 +361,14 @@ object AudioCacheHolder {
                 if (!result) {
                     // Clean up any partial bytes if canceled or failed mid-download
                     runCatching { cache.removeResource(streamSpec.cacheKey) }
+                } else {
+                    // Remove any previously cached quality variants of this track so disk space is never duplicated
+                    val prefix = "${track.stableKey}:"
+                    runCatching {
+                        cache.keys
+                            .filter { (it == track.stableKey || it.startsWith(prefix)) && it != streamSpec.cacheKey }
+                            .forEach { oldKey -> runCatching { cache.removeResource(oldKey) } }
+                    }
                 }
                 result
             } else {

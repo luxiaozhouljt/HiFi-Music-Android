@@ -468,6 +468,7 @@ private fun XingXianApp(
                             onEnqueueNext = viewModel::enqueueNext,
                             onToggleFavorite = viewModel::toggleFavorite,
                             onAddToPlaylist = { trackToAddToPlaylist = it },
+                            onSelectOfflineQuality = viewModel::setOfflineCacheQuality,
                             onClearCovers = viewModel::clearCoverCache,
                             onCancelPreCache = viewModel::cancelPreCache,
                             onRemoveCachedTrack = viewModel::removeOfflineCacheTrack,

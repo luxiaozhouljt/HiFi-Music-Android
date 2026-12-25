@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -216,7 +217,24 @@ fun NowPlayingScreen(
     val stage: @Composable (Modifier) -> Unit = { modifier ->
         BoxWithConstraints(modifier.then(stageGesture), contentAlignment = Alignment.Center) {
             val diameter = minOf(maxWidth * 0.90f, maxHeight * 0.98f, 412.dp)
-            RecordPlayer(track.artworkUri, uiState.isPlaying, diameter)
+            Box(
+                modifier = Modifier
+                    .size(diameter)
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                        onClickLabel = "查看歌词",
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            lyricsVisible = true
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                RecordPlayer(track.artworkUri, uiState.isPlaying, diameter)
+            }
         }
     }
     val playback: @Composable () -> Unit = {
@@ -461,7 +479,7 @@ private fun SongDetails(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -481,7 +499,7 @@ private fun SongDetails(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 IconButton(
                     onClick = onFavorite,
                     modifier = Modifier.size(42.dp).background(VinylColors.Panel, CircleShape)

@@ -107,9 +107,17 @@ object SubsonicProtocol {
         isOnWifi: Boolean,
         saltOverride: String? = null
     ): String {
+        return buildStreamUrlForPolicy(server, songId, server.streamPolicy(isOnWifi), saltOverride)
+    }
+
+    fun buildStreamUrlForPolicy(
+        server: RemoteServerConfig,
+        songId: String,
+        policy: CellularBitratePolicy,
+        saltOverride: String? = null
+    ): String {
         val params = LinkedHashMap<String, String>()
         params["id"] = songId
-        val policy = server.streamPolicy(isOnWifi)
         if (policy == CellularBitratePolicy.RAW_LOSSLESS) {
             params["format"] = "raw"
         } else {
@@ -125,7 +133,10 @@ object SubsonicProtocol {
     }
 
     fun buildStreamVariantKey(server: RemoteServerConfig, isOnWifi: Boolean): String {
-        val policy = server.streamPolicy(isOnWifi)
+        return buildVariantKeyForPolicy(server.streamPolicy(isOnWifi))
+    }
+
+    fun buildVariantKeyForPolicy(policy: CellularBitratePolicy): String {
         return if (policy == CellularBitratePolicy.RAW_LOSSLESS) "raw" else "mp3_${policy.bitrateKbps}"
     }
 
@@ -142,6 +153,24 @@ object SubsonicProtocol {
             val server = servers.firstOrNull { it.id == track.remoteServerId }
             if (server != null) {
                 return buildStreamUrl(server, track.remoteSongId, isOnWifi, saltOverride)
+            }
+        }
+        return track.uri
+    }
+
+    fun resolveUriForPolicy(
+        track: Track,
+        servers: List<RemoteServerConfig>,
+        policy: CellularBitratePolicy,
+        saltOverride: String? = null
+    ): String {
+        if (track.sourceType == TrackSourceType.NAVIDROME_SUBSONIC &&
+            !track.remoteServerId.isNullOrBlank() &&
+            !track.remoteSongId.isNullOrBlank()
+        ) {
+            val server = servers.firstOrNull { it.id == track.remoteServerId }
+            if (server != null) {
+                return buildStreamUrlForPolicy(server, track.remoteSongId, policy, saltOverride)
             }
         }
         return track.uri

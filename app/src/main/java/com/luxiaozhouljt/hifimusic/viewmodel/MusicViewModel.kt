@@ -148,6 +148,7 @@ data class MusicUiState(
     val sleepTimer: SleepTimerState = SleepTimerState(),
     val cacheStats: CacheStats = CacheStats(),
     val cachedTrackKeys: Set<String> = emptySet(),
+    val offlineCacheQuality: CellularBitratePolicy = CellularBitratePolicy.RAW_LOSSLESS,
     val preCacheProgress: OfflinePreCacheProgress = OfflinePreCacheProgress(),
     val isClearingCache: Boolean = false,
 
@@ -417,6 +418,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     localMinDurationMs = saved.localMinDurationMs,
                     excludedFolders = saved.excludedFolders,
                     cachedTrackKeys = cachedKeys,
+                    offlineCacheQuality = saved.offlineCacheQuality,
                     stereoBalance = saved.stereoBalance.coerceIn(-1f, 1f),
                     isOnWifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
                 )
@@ -684,7 +686,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     context = app,
                     tracks = remoteOnly,
                     servers = _uiState.value.remoteServers,
-                    isOnWifi = onWifi,
+                    offlineQuality = _uiState.value.offlineCacheQuality,
                     cancelFlag = cancelFlag,
                     onProgress = { upd ->
                         if (!cancelFlag.get()) {
@@ -780,6 +782,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 preCacheProgress = OfflinePreCacheProgress(),
                 bannerMessage = "已取消离线缓存"
             )
+        }
+    }
+
+    fun setOfflineCacheQuality(policy: CellularBitratePolicy) {
+        if (_uiState.value.offlineCacheQuality == policy) return
+        val label = if (policy == CellularBitratePolicy.RAW_LOSSLESS) "原始音质" else "${policy.bitrateKbps} kbps"
+        _uiState.update {
+            it.copy(
+                offlineCacheQuality = policy,
+                bannerMessage = "离线缓存音质已设为：$label"
+            )
+        }
+        viewModelScope.launch {
+            mutateAndSaveLightState { it.copy(offlineCacheQuality = policy) }
         }
     }
 

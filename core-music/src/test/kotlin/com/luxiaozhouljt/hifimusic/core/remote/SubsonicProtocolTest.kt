@@ -244,4 +244,22 @@ class SubsonicProtocolTest {
         assertEquals("raw", SubsonicProtocol.buildStreamVariantKey(server, isOnWifi = true))
         assertEquals("mp3_192", SubsonicProtocol.buildStreamVariantKey(server, isOnWifi = false))
     }
+
+    @Test
+    fun `explicit offline cache quality policy overrides network streaming policy cleanly`() {
+        val rawUrl = SubsonicProtocol.buildStreamUrlForPolicy(server, "song-1", CellularBitratePolicy.RAW_LOSSLESS, "s1")
+        assertTrue(rawUrl.contains("format=raw"))
+        assertFalse(rawUrl.contains("maxBitRate="))
+        assertEquals("raw", SubsonicProtocol.buildVariantKeyForPolicy(CellularBitratePolicy.RAW_LOSSLESS))
+
+        val highUrl = SubsonicProtocol.buildStreamUrlForPolicy(server, "song-1", CellularBitratePolicy.HIGH_320, "s1")
+        assertTrue(highUrl.contains("format=mp3"))
+        assertTrue(highUrl.contains("maxBitRate=320"))
+        assertEquals("mp3_320", SubsonicProtocol.buildVariantKeyForPolicy(CellularBitratePolicy.HIGH_320))
+
+        val saverUrl = SubsonicProtocol.buildStreamUrlForPolicy(server, "song-1", CellularBitratePolicy.SAVER_128, "s1")
+        assertTrue(saverUrl.contains("format=mp3"))
+        assertTrue(saverUrl.contains("maxBitRate=128"))
+        assertEquals("mp3_128", SubsonicProtocol.buildVariantKeyForPolicy(CellularBitratePolicy.SAVER_128))
+    }
 }

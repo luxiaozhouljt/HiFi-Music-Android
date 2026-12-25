@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.luxiaozhouljt.hifimusic.core.model.CellularBitratePolicy
 import com.luxiaozhouljt.hifimusic.core.model.Track
 import com.luxiaozhouljt.hifimusic.ui.components.RoundIconButton
 import com.luxiaozhouljt.hifimusic.ui.components.TrackRowItem
@@ -67,6 +69,7 @@ fun OfflineCacheScreen(
     onEnqueueNext: (Track) -> Unit,
     onToggleFavorite: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
+    onSelectOfflineQuality: (CellularBitratePolicy) -> Unit,
     onClearCovers: () -> Unit,
     onCancelPreCache: () -> Unit,
     onRemoveCachedTrack: (Track) -> Unit,
@@ -157,6 +160,75 @@ fun OfflineCacheScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                item(key = "offline_quality_setting") {
+                    val selectedPolicy = uiState.offlineCacheQuality
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(VinylColors.Panel)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "缓存音质",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = VinylColors.Ink
+                            )
+                            Text(
+                                text = if (selectedPolicy == CellularBitratePolicy.RAW_LOSSLESS) "原始音质" else "${selectedPolicy.bitrateKbps} kbps",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = VinylColors.Accent
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            CellularBitratePolicy.entries.forEach { policy ->
+                                val active = policy == selectedPolicy
+                                val chipLabel = when (policy) {
+                                    CellularBitratePolicy.RAW_LOSSLESS -> "原始音质"
+                                    CellularBitratePolicy.HIGH_320 -> "320k"
+                                    CellularBitratePolicy.BALANCED_192 -> "192k"
+                                    CellularBitratePolicy.SAVER_128 -> "128k"
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(if (policy == CellularBitratePolicy.RAW_LOSSLESS) 1.3f else 1f)
+                                        .clip(CircleShape)
+                                        .background(if (active) VinylColors.Accent else VinylColors.ElevatedCard)
+                                        .clickable { onSelectOfflineQuality(policy) }
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = chipLabel,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (active) VinylColors.OnAccent else VinylColors.SecondaryInk,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = if (selectedPolicy == CellularBitratePolicy.RAW_LOSSLESS) {
+                                "下载远程曲库原始无损文件，对后续新缓存生效"
+                            } else {
+                                "按 ${selectedPolicy.bitrateKbps} kbps 转码缓存以节省空间，对后续新缓存生效"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VinylColors.SecondaryInk
+                        )
+                    }
+                }
                 item(key = "cover_storage") {
                     Row(
                         modifier = Modifier

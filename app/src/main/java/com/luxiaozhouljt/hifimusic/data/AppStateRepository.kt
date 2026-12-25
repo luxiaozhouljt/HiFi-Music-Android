@@ -2,6 +2,7 @@ package com.luxiaozhouljt.hifimusic.data
 
 import android.content.Context
 import androidx.core.util.AtomicFile
+import com.luxiaozhouljt.hifimusic.core.model.CellularBitratePolicy
 import com.luxiaozhouljt.hifimusic.core.model.PlaybackMode
 import com.luxiaozhouljt.hifimusic.core.model.RemoteServerConfig
 import com.luxiaozhouljt.hifimusic.core.model.Track
@@ -26,6 +27,7 @@ data class PersistedAppState(
     val favoriteKeys: Set<String> = emptySet(),
     val recentTrackKeys: List<String> = emptyList(),
     val explicitOfflineTrackKeys: Set<String> = emptySet(),
+    val offlineCacheQuality: CellularBitratePolicy = CellularBitratePolicy.RAW_LOSSLESS,
     val playlists: List<UserPlaylist> = emptyList(),
     val remoteServers: List<RemoteServerConfig> = emptyList(),
     val remoteTracksCache: List<Track> = emptyList(),
