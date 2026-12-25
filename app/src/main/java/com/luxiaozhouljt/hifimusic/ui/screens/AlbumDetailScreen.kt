@@ -275,7 +275,7 @@ fun AlbumDetailScreen(
                 items = album.tracks,
                 key = { idx, track -> "albdet_${album.key}_${track.stableKey}_$idx" }
             ) { idx, track ->
-                Box(modifier = Modifier.padding(horizontal = 10.dp)) {
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                     TrackRowItem(
                         track = track,
                         isCurrentTrack = uiState.currentTrack?.stableKey == track.stableKey,

@@ -65,9 +65,7 @@ class VinylPlaybackService : MediaSessionService() {
             }
         })
 
-        val spectrumProcessor = AudioSpectrumProcessor { telemetry ->
-            PlaybackServiceBridge.updateAudioTelemetry(telemetry)
-        }
+        val balanceProcessor = AudioSpectrumProcessor()
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
@@ -78,7 +76,7 @@ class VinylPlaybackService : MediaSessionService() {
                 return DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(spectrumProcessor))
+                    .setAudioProcessors(arrayOf(balanceProcessor))
                     .build()
             }
         }
@@ -178,7 +176,6 @@ class VinylPlaybackService : MediaSessionService() {
         PlaybackServiceBridge.streamRecovery.attach(null)
         PlaybackServiceBridge.onSleepTimerCommand = null
         PlaybackServiceBridge.onRefreshNotification = null
-        PlaybackServiceBridge.updateAudioTelemetry(AudioTelemetry.SILENT)
         sleepCountdownJob?.cancel()
         serviceScope.cancel()
         HardwareEqualizerManager.release()
@@ -240,8 +237,6 @@ class VinylPlaybackService : MediaSessionService() {
                 mediaSession?.let { session ->
                     runCatching { onUpdateNotification(session, true) }
                 }
-            } else {
-                PlaybackServiceBridge.updateAudioTelemetry(AudioTelemetry.SILENT)
             }
         }
 
@@ -250,7 +245,6 @@ class VinylPlaybackService : MediaSessionService() {
                 PlaybackServiceBridge.resetNetworkSpeed()
             }
             if (playbackState == Player.STATE_ENDED) {
-                PlaybackServiceBridge.updateAudioTelemetry(AudioTelemetry.SILENT)
                 if (PlaybackServiceBridge.sleepTimer.value.mode == SleepTimerMode.STOP_AFTER_TRACK) {
                     exoPlayer?.pause()
                     PlaybackServiceBridge.updateSleepTimer(SleepTimerState())

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Add
@@ -41,7 +42,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.luxiaozhouljt.hifimusic.core.model.Track
@@ -63,16 +64,15 @@ import com.luxiaozhouljt.hifimusic.ui.components.CoverArtwork
 import com.luxiaozhouljt.hifimusic.ui.components.HeadphoneStar
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
 import com.luxiaozhouljt.hifimusic.viewmodel.MusicUiState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @Composable
 fun MineScreen(
     uiState: MusicUiState,
     resolvePlaylistTracks: (UserPlaylist) -> List<Track>,
-    onOpenLibrary: () -> Unit,
+    onOpenLibraryTab: (LibraryViewTab) -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenOfflineCached: () -> Unit,
+    onOpenRecents: () -> Unit,
     onOpenPlaylist: (UserPlaylist) -> Unit,
     onCreatePlaylist: (String) -> Unit,
     onRenamePlaylist: (String, String) -> Unit,
@@ -84,14 +84,10 @@ fun MineScreen(
     var renameId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteId by rememberSaveable { mutableStateOf<String?>(null) }
     val library = uiState.allTracks
-    val favorites = uiState.favoriteKeys
-    val favoriteCount by produceState(favorites.size, library, favorites) {
-        value = if (favorites.isEmpty()) 0 else withContext(Dispatchers.Default) {
-            library.count { it.stableKey in favorites }
-        }
-    }
+    val favoriteCount = uiState.favoriteTracks.size
+    val recentCount = uiState.recentTracks.size
     val offlineStatus = if (uiState.preCacheProgress.active) {
-        "下载中 ${uiState.preCacheProgress.overallPercent}%"
+        "${uiState.preCacheProgress.overallPercent}%"
     } else {
         "${uiState.cachedTrackKeys.size} 首"
     }
@@ -109,35 +105,57 @@ fun MineScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
         ) {
             item(key = "library") {
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
+                // Plan A Hero Card: All Library + 4 direct jump pills (Songs / Albums / Artists / Folders)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(26.dp))
                         .background(Brush.horizontalGradient(listOf(Color(0xFFEAD7FF), Color(0xFFC59BF9))))
-                        .clickable(role = Role.Button, onClick = onOpenLibrary)
-                        .padding(horizontal = 22.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .clickable(role = Role.Button, onClick = { onOpenLibraryTab(LibraryViewTab.SONGS) })
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("全部曲库", style = MaterialTheme.typography.titleMedium, color = VinylColors.TileInk)
-                        Text("${library.size} 首", style = MaterialTheme.typography.headlineMedium, color = VinylColors.TileInk)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("全部曲库", style = MaterialTheme.typography.titleMedium, color = VinylColors.TileInk)
+                            Text("${library.size} 首", style = MaterialTheme.typography.headlineMedium, color = VinylColors.TileInk)
+                        }
+                        HeadphoneStar(Modifier.size(82.dp))
                     }
-                    HeadphoneStar(Modifier.size(98.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        LibraryQuickPill("歌曲", Modifier.weight(1f)) { onOpenLibraryTab(LibraryViewTab.SONGS) }
+                        LibraryQuickPill("专辑 ${uiState.albums.size}", Modifier.weight(1.15f)) { onOpenLibraryTab(LibraryViewTab.ALBUMS) }
+                        LibraryQuickPill("歌手 ${uiState.artists.size}", Modifier.weight(1.15f)) { onOpenLibraryTab(LibraryViewTab.ARTISTS) }
+                        LibraryQuickPill("目录", Modifier.weight(0.9f)) { onOpenLibraryTab(LibraryViewTab.FOLDERS) }
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Plan A 3-Column Personal Asset Row: Favorites · Offline · Recents
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     CollectionCard(
-                        Modifier.weight(1f), Icons.Outlined.FavoriteBorder, "我喜欢的", "$favoriteCount 首",
+                        Modifier.weight(1f), Icons.Outlined.FavoriteBorder, "我喜欢", "$favoriteCount 首",
                         Color(0xFFFFDBE9), VinylColors.Rose, onOpenFavorites
                     )
                     CollectionCard(
-                        Modifier.weight(1f), Icons.Outlined.SaveAlt, "离线与存储", offlineStatus,
+                        Modifier.weight(1f), Icons.Outlined.SaveAlt, "离线存储", offlineStatus,
                         Color(0xFFD8EDFF), Color(0xFF89BCFF), onOpenOfflineCached
+                    )
+                    CollectionCard(
+                        Modifier.weight(1f), Icons.Outlined.History, "最近播放", "$recentCount 首",
+                        Color(0xFFFFE4B8), Color(0xFFFFA342), onOpenRecents
                     )
                 }
             }
 
             item(key = "playlist_header") {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -171,9 +189,7 @@ fun MineScreen(
                 }
             }
             items(uiState.playlists, key = { "playlist_${it.id}" }) { playlist ->
-                val tracks by produceState<List<Track>?>(null, playlist, library) {
-                    value = withContext(Dispatchers.Default) { resolvePlaylistTracks(playlist) }
-                }
+                val tracks = remember(playlist, uiState.trackByKey) { resolvePlaylistTracks(playlist) }
                 PlaylistRow(
                     playlist = playlist,
                     tracks = tracks,
@@ -230,35 +246,81 @@ fun MineScreen(
 }
 
 @Composable
+private fun LibraryQuickPill(
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.72f))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = VinylColors.TileInk,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 private fun CollectionCard(
-    modifier: Modifier, icon: ImageVector, title: String, value: String,
-    start: Color, end: Color, onClick: () -> Unit
+    modifier: Modifier,
+    icon: ImageVector,
+    title: String,
+    value: String,
+    start: Color,
+    end: Color,
+    onClick: () -> Unit
 ) {
     Column(
-        modifier.clip(RoundedCornerShape(22.dp))
+        modifier
+            .clip(RoundedCornerShape(20.dp))
             .background(Brush.linearGradient(listOf(start, end)))
-            .clickable(role = Role.Button, onClick = onClick).padding(15.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 13.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Icon(icon, null, tint = VinylColors.TileInk, modifier = Modifier.size(19.dp))
-            Text(title, color = VinylColors.TileInk, style = MaterialTheme.typography.bodyMedium)
+        Icon(icon, null, tint = VinylColors.TileInk, modifier = Modifier.size(19.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                title,
+                color = VinylColors.TileInk.copy(alpha = 0.85f),
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                value,
+                color = VinylColors.TileInk,
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        Text(value, color = VinylColors.TileInk, style = MaterialTheme.typography.titleLarge)
     }
 }
 
 @Composable
 private fun PlaylistRow(
     playlist: UserPlaylist,
-    tracks: List<Track>?,
+    tracks: List<Track>,
     onOpen: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
     var menuOpen by remember(playlist.id) { mutableStateOf(false) }
     val artwork = remember(tracks) {
-        tracks?.firstOrNull { !it.artworkUri.isNullOrBlank() }?.artworkUri
+        tracks.firstOrNull { !it.artworkUri.isNullOrBlank() }?.artworkUri
     }
     Row(
         modifier = Modifier
@@ -280,7 +342,7 @@ private fun PlaylistRow(
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
         )
         Text(
-            text = tracks?.let { "${it.size} 首" } ?: "…",
+            text = "${tracks.size} 首",
             style = MaterialTheme.typography.bodyMedium,
             color = VinylColors.TileSecondary
         )

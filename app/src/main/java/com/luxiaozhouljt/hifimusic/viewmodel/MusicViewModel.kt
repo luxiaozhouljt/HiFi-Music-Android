@@ -96,14 +96,23 @@ data class OfflinePreCacheProgress(
     val pendingTracks: List<Track> = emptyList()
 )
 
+data class PlaybackProgressState(
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val networkBytesPerSec: Long = 0L
+)
+
 data class MusicUiState(
     val localTracks: List<Track> = emptyList(),
     val remoteTracks: List<Track> = emptyList(),
     val importedTracks: List<Track> = emptyList(),
     val allTracks: List<Track> = emptyList(),
+    val trackByKey: Map<String, Track> = emptyMap(),
     val albums: List<AlbumGroup> = emptyList(),
     val artists: List<ArtistGroup> = emptyList(),
     val recentTrackKeys: List<String> = emptyList(),
+    val favoriteTracks: List<Track> = emptyList(),
+    val recentTracks: List<Track> = emptyList(),
     val allDiscoveredFolders: List<String> = emptyList(),
 
     val hasLocalPermission: Boolean = false,
@@ -119,12 +128,9 @@ data class MusicUiState(
     val queueState: QueueState = QueueState(),
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
-    val positionMs: Long = 0L,
-    val durationMs: Long = 0L,
     val playbackSpeed: Float = 1.0f,
     val playbackError: PlaybackErrorUi? = null,
     val recovery: StreamRecoveryState = StreamRecoveryState(),
-    val networkBytesPerSec: Long = 0L,
     val liveDecodedMeta: LiveDecodedAudioMeta = LiveDecodedAudioMeta(),
 
     val currentLyrics: ParsedLyrics = ParsedLyrics(),
@@ -158,15 +164,6 @@ data class MusicUiState(
     }
     val wifiQualityKbps: Int get() = currentServer?.wifiPolicy?.bitrateKbps ?: 0
     val cellularQualityKbps: Int get() = currentServer?.cellularPolicy?.bitrateKbps ?: 192
-
-    val favoriteTracks: List<Track>
-        get() = allTracks.filter { it.stableKey in favoriteKeys }
-
-    val recentTracks: List<Track>
-        get() {
-            val map = allTracks.associateBy { it.stableKey }
-            return recentTrackKeys.mapNotNull { map[it] }
-        }
 }
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
@@ -194,6 +191,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var queueOnWifi: Boolean? = null
     private val connectivity = app.getSystemService(ConnectivityManager::class.java)
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            viewModelScope.launch { refreshQueuedQuality() }
+        }
+
+        override fun onLost(network: Network) {
+            viewModelScope.launch { refreshQueuedQuality() }
+        }
+
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
             viewModelScope.launch {
                 if (connectivity?.activeNetwork == network) refreshQueuedQuality()
@@ -209,9 +214,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     )
     val uiState: StateFlow<MusicUiState> = _uiState.asStateFlow()
 
+    private val _playbackProgress = MutableStateFlow(PlaybackProgressState())
+    val playbackProgress: StateFlow<PlaybackProgressState> = _playbackProgress.asStateFlow()
+
     init {
         observeServiceBridges()
-        connectivity?.registerDefaultNetworkCallback(networkCallback)
+        runCatching { connectivity?.registerDefaultNetworkCallback(networkCallback) }
         initializeAppAndPlayer()
     }
 
@@ -258,9 +266,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             PlaybackServiceBridge.networkBytesPerSec.collect { bps ->
-                _uiState.update { state ->
-                    val effective = if (state.isBuffering && bps > 0L) bps else 0L
-                    state.copy(networkBytesPerSec = effective)
+                val effective = if (_uiState.value.isBuffering && bps > 0L) bps else 0L
+                _playbackProgress.update { p ->
+                    if (p.networkBytesPerSec == effective) p else p.copy(networkBytesPerSec = effective)
                 }
             }
         }
@@ -364,6 +372,30 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
             val initialPos = saved.lastPositionMs.coerceAtLeast(0L)
             val initialDuration = initialQueue.currentTrack?.durationMs ?: 0L
+            val initialDerived = withContext(Dispatchers.Default) {
+                val map = merged.associateBy { it.stableKey }
+                val albs = TrackLibraryEngine.groupAlbums(merged)
+                val arts = TrackLibraryEngine.groupArtists(merged)
+                val favs = merged.filter { it.stableKey in migratedFavs }
+                val recs = migratedRecents.mapNotNull { map[it] }
+                listOf(map, albs, arts, favs, recs)
+            }
+            @Suppress("UNCHECKED_CAST")
+            val typedTrackMap = initialDerived[0] as Map<String, Track>
+            @Suppress("UNCHECKED_CAST")
+            val typedAlbums = initialDerived[1] as List<AlbumGroup>
+            @Suppress("UNCHECKED_CAST")
+            val typedArtists = initialDerived[2] as List<ArtistGroup>
+            @Suppress("UNCHECKED_CAST")
+            val typedFavTracks = initialDerived[3] as List<Track>
+            @Suppress("UNCHECKED_CAST")
+            val typedRecentTracks = initialDerived[4] as List<Track>
+
+            _playbackProgress.value = PlaybackProgressState(
+                positionMs = initialPos,
+                durationMs = initialDuration,
+                networkBytesPerSec = 0L
+            )
 
             _uiState.update {
                 it.copy(
@@ -371,13 +403,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     remoteTracks = restoredRemote,
                     importedTracks = restoredImported,
                     allTracks = merged,
-                    albums = TrackLibraryEngine.groupAlbums(merged),
-                    artists = TrackLibraryEngine.groupArtists(merged),
+                    trackByKey = typedTrackMap,
+                    albums = typedAlbums,
+                    artists = typedArtists,
                     searchResults = merged,
                     recentTrackKeys = migratedRecents,
+                    favoriteTracks = typedFavTracks,
+                    recentTracks = typedRecentTracks,
                     queueState = initialQueue,
-                    positionMs = initialPos,
-                    durationMs = initialDuration,
                     playbackSpeed = saved.playbackSpeed.coerceIn(0.5f, 2.0f),
                     favoriteKeys = migratedFavs,
                     playlists = migratedPlaylists,
@@ -449,13 +482,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val pos = controller.currentPosition.coerceAtLeast(0L)
         val dur = controller.duration.takeIf { it > 0L } ?: updatedQueue.currentTrack?.durationMs ?: 0L
 
+        _playbackProgress.update {
+            it.copy(positionMs = pos, durationMs = dur)
+        }
         _uiState.update {
             it.copy(
                 queueState = updatedQueue,
                 isPlaying = controller.isPlaying,
                 isBuffering = controller.playbackState == Player.STATE_BUFFERING,
-                positionMs = pos,
-                durationMs = dur,
                 playbackSpeed = controller.playbackParameters.speed.coerceIn(0.5f, 2.0f),
                 playbackError = null
             )
@@ -474,17 +508,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         ?: _uiState.value.currentTrack?.durationMs
                         ?: 0L
                     val buffering = controller.playbackState == Player.STATE_BUFFERING
-                    _uiState.update { state ->
-                        if (state.positionMs == pos && state.durationMs == dur && state.isBuffering == buffering) {
-                            state
+                    _playbackProgress.update { p ->
+                        val nextBps = if (buffering) p.networkBytesPerSec else 0L
+                        if (p.positionMs == pos && p.durationMs == dur && p.networkBytesPerSec == nextBps) {
+                            p
                         } else {
-                            state.copy(
-                                positionMs = pos,
-                                durationMs = dur,
-                                isBuffering = buffering,
-                                networkBytesPerSec = if (buffering) state.networkBytesPerSec else 0L
-                            )
+                            p.copy(positionMs = pos, durationMs = dur, networkBytesPerSec = nextBps)
                         }
+                    }
+                    if (_uiState.value.isBuffering != buffering) {
+                        _uiState.update { it.copy(isBuffering = buffering) }
                     }
                     if (controller.isPlaying && kotlin.math.abs(pos - lastSavedPosMs) >= 5_000L) {
                         lastSavedPosMs = pos
@@ -833,7 +866,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (controller.mediaItemCount == 0 && !_uiState.value.queueState.isEmpty) {
                 syncQueueToController(
                     queue = _uiState.value.queueState,
-                    startPositionMs = _uiState.value.positionMs,
+                    startPositionMs = _playbackProgress.value.positionMs,
                     playWhenReady = true
                 )
             } else {
@@ -852,7 +885,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun seekTo(positionMs: Long) {
         val clamped = positionMs.coerceAtLeast(0L)
         mediaController?.seekTo(clamped)
-        _uiState.update { it.copy(positionMs = clamped) }
+        _playbackProgress.update { it.copy(positionMs = clamped) }
         lastSavedPosMs = clamped
         persistPlaybackContextAsync()
     }
@@ -867,7 +900,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun skipPrevious() {
-        val pos = mediaController?.currentPosition ?: _uiState.value.positionMs
+        val pos = mediaController?.currentPosition ?: _playbackProgress.value.positionMs
         val res = queueEngine.previous(_uiState.value.queueState, currentPositionMs = pos)
         if (res.shouldRestartCurrent) {
             seekTo(0L)
@@ -918,11 +951,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val controller = mediaController
         val wasPlaying = controller?.isPlaying == true
 
+        _playbackProgress.update {
+            it.copy(
+                positionMs = if (updated.isEmpty || removingCurrent) 0L else it.positionMs,
+                durationMs = updated.currentTrack?.durationMs ?: 0L
+            )
+        }
         _uiState.update {
             it.copy(
                 queueState = updated,
-                positionMs = if (updated.isEmpty || removingCurrent) 0L else it.positionMs,
-                durationMs = updated.currentTrack?.durationMs ?: 0L,
                 playbackError = null
             )
         }
@@ -945,7 +982,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val queue = _uiState.value.queueState
         if (queue.isEmpty) return
         _uiState.update { it.copy(playbackError = null) }
-        syncQueueToController(queue, startPositionMs = _uiState.value.positionMs, playWhenReady = true)
+        syncQueueToController(queue, startPositionMs = _playbackProgress.value.positionMs, playWhenReady = true)
     }
 
     fun dismissOriginal(offer: OriginalQualityOffer) {
@@ -957,6 +994,44 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (PlaybackServiceBridge.streamRecovery.accept(offer)) {
             _uiState.update { it.copy(playbackError = null) }
         }
+    }
+
+    /**
+     * Permanently switches the current network policy of the active remote server to original quality,
+     * avoiding repeated prompts on servers without server-side transcoding (e.g. Navidrome without FFmpeg).
+     */
+    fun useOriginalQualityAlways(offer: OriginalQualityOffer) {
+        val state = _uiState.value
+        if (state.originalOffer !== offer) return
+        val track = state.currentTrack ?: return
+        val server = state.remoteServers.firstOrNull { it.id == track.remoteServerId } ?: return
+        val onWifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
+        val updated = if (onWifi) {
+            server.copy(
+                playbackOverride = null,
+                wifiPolicy = CellularBitratePolicy.RAW_LOSSLESS,
+                wifiRawLossless = true
+            )
+        } else {
+            server.copy(
+                playbackOverride = null,
+                cellularPolicy = CellularBitratePolicy.RAW_LOSSLESS
+            )
+        }
+        val servers = state.remoteServers.map { if (it.id == updated.id) updated else it }
+        PlaybackServiceBridge.streamRecovery.dismiss(offer)
+        val label = if (onWifi) "Wi-Fi 已设为原始音质" else "移动网络已设为原始音质"
+        _uiState.update {
+            it.copy(
+                remoteServers = servers,
+                isOnWifi = onWifi,
+                playbackError = null,
+                bannerMessage = label
+            )
+        }
+        viewModelScope.launch { mutateAndSaveLightState { it.copy(remoteServers = servers) } }
+        val pos = mediaController?.currentPosition?.coerceAtLeast(0L) ?: _playbackProgress.value.positionMs
+        syncQueueToController(state.queueState, startPositionMs = pos, playWhenReady = true)
     }
 
     /** Stream quality belongs to the playing server. Keep different libraries independent. */
@@ -1007,9 +1082,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 true
             }
             mutateAndSaveLightState { it.copy(favoriteKeys = currentFavs) }
+            val updatedFavTracks = withContext(Dispatchers.Default) {
+                _uiState.value.allTracks.filter { it.stableKey in currentFavs }
+            }
             _uiState.update {
                 it.copy(
                     favoriteKeys = currentFavs,
+                    favoriteTracks = updatedFavTracks,
                     bannerMessage = if (added) "已收藏：${track.title}" else "已取消收藏"
                 )
             }
@@ -1163,13 +1242,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun resolvePlaylistTracks(playlist: UserPlaylist): List<Track> {
-        val lookup = (_uiState.value.allTracks + playlist.importedTracks).associateBy { it.stableKey }
-        val fromKeys = playlist.trackKeys.mapNotNull { lookup[it] }
+        val state = _uiState.value
+        val byKey = state.trackByKey
+        val importedMap = if (playlist.importedTracks.isEmpty()) emptyMap()
+        else playlist.importedTracks.associateBy { it.stableKey }
+        val fromKeys = playlist.trackKeys.mapNotNull { byKey[it] ?: importedMap[it] }
         return if (fromKeys.isNotEmpty()) {
             TrackLibraryEngine.deduplicate(fromKeys)
         } else {
             TrackLibraryEngine.deduplicate(playlist.importedTracks)
         }
+    }
+
+    fun resolvePlaylistArtwork(playlist: UserPlaylist): String? {
+        val byKey = _uiState.value.trackByKey
+        playlist.trackKeys.firstNotNullOfOrNull { key ->
+            byKey[key]?.artworkUri?.takeIf { it.isNotBlank() }
+        }?.let { return it }
+        return playlist.importedTracks.firstNotNullOfOrNull { it.artworkUri?.takeIf { uri -> uri.isNotBlank() } }
     }
 
     // ==================== Local Library Scan & Filters ====================
@@ -1443,9 +1533,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         message: String? = null
     ) {
         val imported = newPlaylists.flatMap { it.importedTracks }
-        val merged = TrackLibraryEngine.deduplicate(newLocalTracks + newRemoteTracks + imported)
-        val albums = TrackLibraryEngine.groupAlbums(merged)
-        val artists = TrackLibraryEngine.groupArtists(merged)
+        val merged = withContext(Dispatchers.Default) {
+            TrackLibraryEngine.deduplicate(newLocalTracks + newRemoteTracks + imported)
+        }
+        val (trackMap, albums, artists) = withContext(Dispatchers.Default) {
+            Triple(
+                merged.associateBy { it.stableKey },
+                TrackLibraryEngine.groupAlbums(merged),
+                TrackLibraryEngine.groupArtists(merged)
+            )
+        }
         val cachedKeys = withContext(Dispatchers.IO) {
             AudioCacheHolder.findCachedTrackKeys(app, merged, persistedCache.explicitOfflineTrackKeys)
         }
@@ -1455,13 +1552,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 TrackLibraryEngine.search(merged, cur.searchQuery)
             }
+            val updatedFavs = merged.filter { it.stableKey in cur.favoriteKeys }
+            val updatedRecents = cur.recentTrackKeys.mapNotNull { trackMap[it] }
             cur.copy(
                 localTracks = newLocalTracks,
                 remoteTracks = newRemoteTracks,
                 importedTracks = imported,
                 allTracks = merged,
+                trackByKey = trackMap,
                 albums = albums,
                 artists = artists,
+                favoriteTracks = updatedFavs,
+                recentTracks = updatedRecents,
                 playlists = newPlaylists,
                 // A quality change may have arrived while the cache was being scanned.
                 remoteServers = newServers ?: cur.remoteServers,
@@ -1475,19 +1577,28 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun recordRecentTrack(track: Track) {
-        val updated = (listOf(track.stableKey) + _uiState.value.recentTrackKeys.filterNot { it == track.stableKey })
-            .take(30)
-        _uiState.update { it.copy(recentTrackKeys = updated) }
+        _uiState.update { cur ->
+            val updatedKeys = (listOf(track.stableKey) + cur.recentTrackKeys.filterNot { it == track.stableKey })
+                .take(30)
+            val updatedRecents = updatedKeys.mapNotNull { key ->
+                cur.trackByKey[key] ?: if (key == track.stableKey) track else null
+            }
+            cur.copy(recentTrackKeys = updatedKeys, recentTracks = updatedRecents)
+        }
     }
 
     private fun applyQueueChange(newQueue: QueueState, startPositionMs: Long, playWhenReady: Boolean) {
         val previousKey = _uiState.value.currentTrack?.stableKey
         newQueue.currentTrack?.let { recordRecentTrack(it) }
+        _playbackProgress.update {
+            it.copy(
+                positionMs = startPositionMs,
+                durationMs = newQueue.currentTrack?.durationMs ?: 0L
+            )
+        }
         _uiState.update {
             it.copy(
                 queueState = newQueue,
-                positionMs = startPositionMs,
-                durationMs = newQueue.currentTrack?.durationMs ?: 0L,
                 playbackError = null
             )
         }
@@ -1652,7 +1763,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             queueTrackKeys = queueKeys,
             queueTracks = fallbackLocalQueue,
             currentTrackKey = state.currentTrack?.stableKey,
-            lastPositionMs = state.positionMs,
+            lastPositionMs = _playbackProgress.value.positionMs,
             playbackMode = state.queueState.mode,
             playbackSpeed = state.playbackSpeed,
             recentTrackKeys = state.recentTrackKeys
@@ -1671,11 +1782,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             val buffering = playbackState == Player.STATE_BUFFERING
+            if (!buffering) {
+                _playbackProgress.update { p -> if (p.networkBytesPerSec == 0L) p else p.copy(networkBytesPerSec = 0L) }
+            }
             _uiState.update {
                 it.copy(
                     isBuffering = buffering,
-                    playbackError = if (playbackState == Player.STATE_READY) null else it.playbackError,
-                    networkBytesPerSec = if (buffering) it.networkBytesPerSec else 0L
+                    playbackError = if (playbackState == Player.STATE_READY) null else it.playbackError
                 )
             }
             if (playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED) {
@@ -1691,11 +1804,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (queueIdx >= 0 && queueIdx != current.currentIndex) {
                 val updated = queueEngine.playAt(current, queueIdx)
                 updated.currentTrack?.let { recordRecentTrack(it) }
+                _playbackProgress.update {
+                    it.copy(positionMs = 0L, durationMs = updated.currentTrack?.durationMs ?: 0L)
+                }
                 _uiState.update {
                     it.copy(
                         queueState = updated,
-                        positionMs = 0L,
-                        durationMs = updated.currentTrack?.durationMs ?: 0L,
                         playbackError = null
                     )
                 }
@@ -1741,11 +1855,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     "播放遇到异常" to (error.localizedMessage ?: error.errorCodeName)
             }
 
+            _playbackProgress.update { p -> if (p.networkBytesPerSec == 0L) p else p.copy(networkBytesPerSec = 0L) }
             _uiState.update {
                 it.copy(
                     isPlaying = false,
                     isBuffering = false,
-                    networkBytesPerSec = 0L,
                     playbackError = PlaybackErrorUi(
                         category = category,
                         title = title,
@@ -1758,7 +1872,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
-        connectivity?.unregisterNetworkCallback(networkCallback)
+        runCatching { connectivity?.unregisterNetworkCallback(networkCallback) }
         if (preCacheJob != null) {
             preCacheCancelFlag.set(true)
             OfflineCacheNotificationHelper.cancel(app)

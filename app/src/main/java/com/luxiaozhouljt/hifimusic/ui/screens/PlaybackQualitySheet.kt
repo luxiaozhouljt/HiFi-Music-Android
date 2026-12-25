@@ -53,7 +53,8 @@ import java.util.Locale
 internal fun OriginalQualityDialog(
     track: Track,
     offer: OriginalQualityOffer,
-    onConfirm: (OriginalQualityOffer) -> Unit,
+    onConfirmOnce: (OriginalQualityOffer) -> Unit,
+    onConfirmAlways: (OriginalQualityOffer) -> Unit,
     onDismiss: (OriginalQualityOffer) -> Unit,
     onUnmeteredWifi: Boolean = false
 ) {
@@ -70,6 +71,7 @@ internal fun OriginalQualityDialog(
             "${warning}播放整首约需 $estimate 流量。"
         }
     }
+    val alwaysLabel = if (onUnmeteredWifi) "Wi-Fi 始终用原始音质" else "移动网络始终用原始音质"
     AlertDialog(
         onDismissRequest = { onDismiss(offer) },
         containerColor = VinylColors.Panel,
@@ -77,17 +79,23 @@ internal fun OriginalQualityDialog(
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("《${track.title}》暂时无法以 ${offer.requestedKbps} kbps 播放。", color = VinylColors.Ink)
+                Text("《${track.title}》暂时无法以 ${offer.requestedKbps} kbps 播放（服务端可能未启用转码）。", color = VinylColors.Ink)
                 if (original.formatLabel != "AUDIO") {
                     Text(original.detailLabel, fontWeight = FontWeight.SemiBold, color = VinylColors.Accent)
                 }
                 dataUsage?.let { Text(it, color = VinylColors.Ink) }
-                Text("仅切换这首歌，下一首仍按原设置播放。", color = VinylColors.SecondaryInk)
+                Text("可仅切换本首，或将该网络设为始终使用原始音质以避免反复提示。", color = VinylColors.SecondaryInk)
+                TextButton(
+                    onClick = { onConfirmAlways(offer) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(alwaysLabel, fontWeight = FontWeight.SemiBold, color = VinylColors.Accent)
+                }
             }
         },
-        confirmButton = { Button(onClick = { onConfirm(offer) }) { Text("用原始音质播放") } },
+        confirmButton = { Button(onClick = { onConfirmOnce(offer) }) { Text("仅本首用原始音质") } },
         dismissButton = { TextButton(onClick = { onDismiss(offer) }) { Text("暂不播放") } }
     )
 }

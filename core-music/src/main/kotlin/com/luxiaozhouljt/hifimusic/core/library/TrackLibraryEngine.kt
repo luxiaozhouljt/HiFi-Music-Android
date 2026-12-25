@@ -197,6 +197,18 @@ object TrackLibraryEngine {
             .sortedByDescending { it.tracks.size }
     }
 
+    /** Matches the exact normalization used by [groupArtists] so blank/multi-space artists never drill down empty. */
+    fun filterByArtist(tracks: List<Track>, artistName: String): List<Track> {
+        val target = normalizeText(artistName.ifBlank { "未知艺术家" })
+        return tracks.filter { normalizeText(it.artist.ifBlank { "未知艺术家" }) == target }
+    }
+
+    /** Matches folder grouping consistently regardless of extra whitespace or case. */
+    fun filterByFolder(tracks: List<Track>, folderName: String): List<Track> {
+        val target = normalizeText(folderName.ifBlank { "默认目录" })
+        return tracks.filter { normalizeText(it.folderName.ifBlank { "默认目录" }) == target }
+    }
+
     /**
      * Migrates pre-v4.0.2 salted Navidrome track keys (`NAVIDROME_SUBSONIC:sub_<srv>_<song>:<hash>`)
      * to the new deterministic `NAVIDROME_SUBSONIC:<srv>:<song>` key while preserving all other keys.

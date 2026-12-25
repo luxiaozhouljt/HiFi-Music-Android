@@ -243,4 +243,38 @@ class TrackLibraryAndGuardTest {
         val localKey = "LOCAL_MEDIA_STORE:ms_99:112233445566"
         assertEquals(localKey, TrackLibraryEngine.migrateLegacyTrackKey(localKey, listOf(track)))
     }
+
+    @Test
+    fun `artist and folder drill-down filters match normalized blank and multi-space groups`() {
+        val tracks = listOf(
+            Track("1", "Track A", "", "Album", "file:///1", folderName = ""),
+            Track("2", "Track B", "   ", "Album", "file:///2", folderName = "   "),
+            Track("3", "Track C", "Jay   Chou", "Album", "file:///3", folderName = "My  Music"),
+            Track("4", "Track D", "jay chou", "Album", "file:///4", folderName = "my music")
+        )
+
+        val artists = TrackLibraryEngine.groupArtists(tracks)
+        assertEquals(2, artists.size)
+        val unknownGroup = artists.first { it.name == "未知艺术家" }
+        assertEquals(2, unknownGroup.tracks.size)
+        assertEquals(
+            listOf("1", "2"),
+            TrackLibraryEngine.filterByArtist(tracks, unknownGroup.name).map { it.id }
+        )
+
+        val jayGroup = artists.first { it.name.contains("Chou", ignoreCase = true) }
+        assertEquals(
+            listOf("3", "4"),
+            TrackLibraryEngine.filterByArtist(tracks, jayGroup.name).map { it.id }
+        )
+
+        assertEquals(
+            listOf("1", "2"),
+            TrackLibraryEngine.filterByFolder(tracks, "默认目录").map { it.id }
+        )
+        assertEquals(
+            listOf("3", "4"),
+            TrackLibraryEngine.filterByFolder(tracks, "My  Music").map { it.id }
+        )
+    }
 }

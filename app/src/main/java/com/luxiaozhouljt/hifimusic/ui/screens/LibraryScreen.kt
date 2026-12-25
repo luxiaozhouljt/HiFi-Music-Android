@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -115,17 +116,13 @@ fun LibraryScreen(
     val displayedTracks = remember(scopedTracks, drillKind, drillTitle) {
         when {
             drillTitle == null -> scopedTracks
-            drillKind == "ARTIST" -> {
-                val target = drillTitle!!.trim().lowercase()
-                scopedTracks.filter { it.artist.trim().lowercase() == target }
-            }
-            drillKind == "FOLDER" -> {
-                val target = drillTitle!!.trim().lowercase()
-                scopedTracks.filter { it.folderName.ifBlank { "默认目录" }.trim().lowercase() == target }
-            }
+            drillKind == "ARTIST" -> TrackLibraryEngine.filterByArtist(scopedTracks, drillTitle!!)
+            drillKind == "FOLDER" -> TrackLibraryEngine.filterByFolder(scopedTracks, drillTitle!!)
             else -> scopedTracks
         }
     }
+    val albumPairs = remember(scopedAlbums) { scopedAlbums.chunked(2) }
+    val artistRows = remember(scopedArtists) { scopedArtists.chunked(2) }
 
     BackHandler(enabled = drillTitle != null) {
         drillTitle = null
@@ -163,21 +160,26 @@ fun LibraryScreen(
             )
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            IconButton(onClick = {
-                if (drillTitle != null) {
-                    drillTitle = null
-                    drillKind = null
-                } else onBack()
-            }) {
+            IconButton(
+                onClick = {
+                    if (drillTitle != null) {
+                        drillTitle = null
+                        drillKind = null
+                    } else onBack()
+                },
+                modifier = Modifier.background(VinylColors.Panel, CircleShape)
+            ) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回", tint = VinylColors.Ink)
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = drillTitle ?: "全部曲库",
                     style = MaterialTheme.typography.titleLarge,
+                    fontFamily = FontFamily.Serif,
                     color = VinylColors.Ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -192,11 +194,17 @@ fun LibraryScreen(
                 )
             }
             if (displayedTracks.isNotEmpty()) {
-                IconButton(onClick = { onShuffleRadio(displayedTracks) }) {
+                IconButton(
+                    onClick = { onShuffleRadio(displayedTracks) },
+                    modifier = Modifier.background(VinylColors.Panel, CircleShape)
+                ) {
                     Icon(Icons.Rounded.Shuffle, "随机播放", tint = VinylColors.Accent)
                 }
             }
-            IconButton(onClick = ::triggerRefresh) {
+            IconButton(
+                onClick = ::triggerRefresh,
+                modifier = Modifier.background(VinylColors.Panel, CircleShape)
+            ) {
                 Icon(Icons.Rounded.Refresh, "刷新曲库", tint = VinylColors.Ink)
             }
         }
@@ -346,16 +354,15 @@ fun LibraryScreen(
             }
 
             viewTab == LibraryViewTab.ALBUMS -> {
-                val pairs = scopedAlbums.chunked(2)
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(items = pairs, key = { p -> "lib_alb_${p.first().key}" }) { pair ->
+                    items(items = albumPairs, key = { p -> "lib_alb_${p.first().key}" }) { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             VinylAlbumSleeveCard(
                                 album = pair[0],
@@ -379,16 +386,15 @@ fun LibraryScreen(
             }
 
             viewTab == LibraryViewTab.ARTISTS -> {
-                val rows = scopedArtists.chunked(2)
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(items = rows, key = { r -> "lib_art_${r.first().key}" }) { row ->
+                    items(items = artistRows, key = { r -> "lib_art_${r.first().key}" }) { row ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             ArtistCircleCard(
                                 artist = row[0],
@@ -418,32 +424,35 @@ fun LibraryScreen(
             viewTab == LibraryViewTab.FOLDERS -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     itemsIndexed(items = scopedFolders, key = { idx, e -> "fld_${idx}_${e.key}" }) { _, entry ->
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = VinylColors.Panel,
-                            border = BorderStroke(0.8.dp, VinylColors.HairlineBorder),
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(VinylColors.Tile)
                                 .clickable {
                                     drillKind = "FOLDER"
                                     drillTitle = entry.key
                                 }
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(VinylColors.Accent.copy(alpha = 0.35f)),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Rounded.Folder, contentDescription = null, tint = VinylColors.Accent)
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(entry.key, style = MaterialTheme.typography.titleMedium, color = VinylColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${entry.value.size} 首", style = MaterialTheme.typography.labelMedium, color = VinylColors.SecondaryInk)
-                                }
+                                Icon(Icons.Rounded.Folder, contentDescription = null, tint = VinylColors.TileAccent, modifier = Modifier.size(20.dp))
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(entry.key, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = VinylColors.TileInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${entry.value.size} 首", style = MaterialTheme.typography.bodyMedium, color = VinylColors.TileSecondary)
                             }
                         }
                     }
@@ -467,14 +476,14 @@ private fun LibraryTrackList(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)
     ) {
         if (tracks.isNotEmpty()) {
             item(key = "${keyPrefix}_play") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(

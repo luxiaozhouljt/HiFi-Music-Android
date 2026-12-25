@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -68,7 +69,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -90,11 +91,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.luxiaozhouljt.hifimusic.core.model.AudioQualityTier
 import com.luxiaozhouljt.hifimusic.core.model.PlaybackMode
 import com.luxiaozhouljt.hifimusic.core.model.Track
 import com.luxiaozhouljt.hifimusic.core.model.TrackSourceType
@@ -102,12 +104,16 @@ import com.luxiaozhouljt.hifimusic.player.SleepTimerMode
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
 import com.luxiaozhouljt.hifimusic.viewmodel.MusicUiState
 import com.luxiaozhouljt.hifimusic.viewmodel.PlaybackErrorUi
+import com.luxiaozhouljt.hifimusic.viewmodel.PlaybackProgressState
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun NowPlayingScreen(
     uiState: MusicUiState,
+    playbackProgress: StateFlow<PlaybackProgressState>,
     onCollapse: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
@@ -127,20 +133,24 @@ fun NowPlayingScreen(
 ) {
     val track = uiState.currentTrack ?: return
     val key = remember(track) { track.stableKey }
+    val progressState by playbackProgress.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
     var lyricsVisible by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = lyricsVisible) { lyricsVisible = false }
     var showQuality by rememberSaveable(key) { mutableStateOf(false) }
     val isCached = key in uiState.cachedTrackKeys
     val canChooseQuality = track.sourceType == TrackSourceType.NAVIDROME_SUBSONIC && !isCached
-    val duration = uiState.durationMs.coerceAtLeast(track.durationMs).coerceAtLeast(1L)
+    val duration = progressState.durationMs.coerceAtLeast(track.durationMs).coerceAtLeast(1L)
     var scrubbing by remember(key) { mutableStateOf<Float?>(null) }
     val position = scrubbing?.let { (it * duration).toLong() }
-        ?: uiState.positionMs.coerceIn(0L, duration)
+        ?: progressState.positionMs.coerceIn(0L, duration)
     val spec = remember(
         track, uiState.liveDecodedMeta, uiState.playbackQualityKbps, uiState.isOnWifi,
         uiState.wifiQualityKbps, uiState.cellularQualityKbps, isCached
     ) { audioSpec(track, uiState, canChooseQuality) }
+    val qualityPillLabel = remember(track, spec, uiState.playbackQualityKbps, uiState.isOnWifi, uiState.wifiQualityKbps, uiState.cellularQualityKbps, canChooseQuality) {
+        compactQualityBadge(track, spec, uiState, canChooseQuality)
+    }
 
     var dragY by remember { mutableFloatStateOf(0f) }
     val offsetY by animateFloatAsState(
@@ -149,23 +159,63 @@ fun NowPlayingScreen(
         label = "collapse"
     )
 
-    val swipePage = Modifier.pointerInput(lyricsVisible) {
+    val lyricsSwipe = Modifier.pointerInput(lyricsVisible) {
         var dx = 0f
         val threshold = 40.dp.toPx()
         detectHorizontalDragGestures(
             onDragStart = { dx = 0f },
             onHorizontalDrag = { _, delta -> dx += delta },
             onDragEnd = {
-                if ((!lyricsVisible && dx < -threshold) || (lyricsVisible && dx > threshold)) {
+                if (lyricsVisible && dx > threshold) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    lyricsVisible = dx < 0f
+                    lyricsVisible = false
                 }
             }
         )
     }
+
+    // Combined axis-locked gesture on the vinyl stage: swipe left -> lyrics, swipe down -> collapse player.
+    val stageGesture = Modifier.pointerInput(lyricsVisible) {
+        var dx = 0f
+        var dy = 0f
+        var axis = 0 // 0 = undecided, 1 = horizontal, 2 = vertical
+        val horizThreshold = 42.dp.toPx()
+        val collapseThreshold = 78.dp.toPx()
+        val slop = 10.dp.toPx()
+        detectDragGestures(
+            onDragStart = {
+                dx = 0f
+                dy = 0f
+                axis = 0
+            },
+            onDragCancel = {
+                dragY = 0f
+            },
+            onDragEnd = {
+                if (axis == 1 && !lyricsVisible && dx < -horizThreshold) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    lyricsVisible = true
+                } else if (axis == 2 && dragY > collapseThreshold) {
+                    onCollapse()
+                }
+                dragY = 0f
+            },
+            onDrag = { _, dragAmount ->
+                dx += dragAmount.x
+                dy += dragAmount.y
+                if (axis == 0 && (abs(dx) > slop || abs(dy) > slop)) {
+                    axis = if (abs(dx) > abs(dy)) 1 else 2
+                }
+                if (axis == 2) {
+                    dragY = (dragY + dragAmount.y).coerceAtLeast(0f)
+                }
+            }
+        )
+    }
+
     val stage: @Composable (Modifier) -> Unit = { modifier ->
-        BoxWithConstraints(modifier.then(swipePage), contentAlignment = Alignment.Center) {
-            val diameter = minOf(maxWidth * 0.88f, maxHeight * 0.97f, 402.dp)
+        BoxWithConstraints(modifier.then(stageGesture), contentAlignment = Alignment.Center) {
+            val diameter = minOf(maxWidth * 0.90f, maxHeight * 0.98f, 412.dp)
             RecordPlayer(track.artworkUri, uiState.isPlaying, diameter)
         }
     }
@@ -173,6 +223,7 @@ fun NowPlayingScreen(
         PlaybackTimeline(
             position = position,
             duration = duration,
+            isScrubbing = scrubbing != null,
             onScrub = { scrubbing = it },
             onCommit = {
                 scrubbing?.let { onSeekTo((duration * it).toLong()) }
@@ -191,57 +242,37 @@ fun NowPlayingScreen(
     }
     val controls: @Composable () -> Unit = {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             uiState.playbackError?.let { error ->
-                CompactErrorBar(error, onRetryError)
+                CompactErrorBar(
+                    error = error,
+                    onRetry = onRetryError,
+                    onSkipNext = onSkipNext
+                )
             }
 
+            // Plan A: Editorial left-aligned title + paired Favorite & Add-to-Playlist actions
             SongDetails(
                 track = track,
                 isFavorite = key in uiState.favoriteKeys,
                 isBuffering = uiState.isBuffering,
-                bytesPerSecond = uiState.networkBytesPerSec,
+                bytesPerSecond = progressState.networkBytesPerSec,
                 onFavorite = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onToggleFavorite(track)
-                }
+                },
+                onAddToPlaylist = { onAddToPlaylist(track) }
             )
-            TextButton(
-                onClick = { showQuality = true },
-                colors = ButtonDefaults.textButtonColors(containerColor = VinylColors.AccentContainer),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    if (canChooseQuality) "音质" else "音频信息",
-                    fontWeight = FontWeight.SemiBold,
-                    color = VinylColors.Accent
-                )
-                if (spec.summary.isNotEmpty()) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        spec.summary,
-                        modifier = Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = VinylColors.Accent
-                    )
-                }
-                Icon(
-                    Icons.Rounded.KeyboardArrowDown, contentDescription = null,
-                    modifier = Modifier.size(18.dp), tint = VinylColors.Accent
-                )
-            }
+            Spacer(Modifier.height(4.dp))
             playback()
+            // Plan A: Minimal borderless 4-icon tool bar
             PlayerTools(
                 track = track,
                 trackKey = key,
                 uiState = uiState,
                 isCached = isCached,
-                onAddToPlaylist = { onAddToPlaylist(track) },
                 onOpenEqualizer = onOpenEqualizer,
                 onOpenPlaybackSpeed = onOpenPlaybackSpeed,
                 onOpenSleepTimer = onOpenSleepTimer,
@@ -250,7 +281,6 @@ fun NowPlayingScreen(
         }
     }
 
-    // Keep the header reachable when larger type or a short window requires scrolling.
     Surface(
         modifier = Modifier
             .fillMaxSize()
@@ -265,10 +295,13 @@ fun NowPlayingScreen(
                 .padding(top = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Plan A Balanced Header: Collapse left | [唱片|歌词] center | Quality pill right
             PlayerHeader(
                 lyricsVisible = lyricsVisible,
+                qualityLabel = qualityPillLabel,
                 onCollapse = onCollapse,
                 onSelectPage = { lyricsVisible = it },
+                onOpenQuality = { showQuality = true },
                 modifier = Modifier.pointerInput(Unit) {
                     val threshold = 64.dp.toPx()
                     detectVerticalDragGestures(
@@ -290,10 +323,12 @@ fun NowPlayingScreen(
                         isLoading = uiState.isLoadingLyrics,
                         onSeekTo = onSeekTo,
                         onImportLyrics = onImportLyrics,
-                        modifier = swipePage,
+                        modifier = lyricsSwipe,
                         hasError = uiState.playbackError != null
                     ) {
-                        uiState.playbackError?.let { CompactErrorBar(it, onRetryError) }
+                        uiState.playbackError?.let {
+                            CompactErrorBar(error = it, onRetry = onRetryError, onSkipNext = onSkipNext)
+                        }
                         playback()
                     }
                 } else if (maxWidth >= 600.dp && maxWidth > maxHeight) {
@@ -309,11 +344,11 @@ fun NowPlayingScreen(
                         }
                     }
                 } else {
-                    val errorHeight = if (uiState.playbackError == null) 0.dp else 76.dp
+                    val errorHeight = if (uiState.playbackError == null) 0.dp else 92.dp
                     val bufferingHeight = if (uiState.isBuffering) 22.dp else 0.dp
-                    val extraTextHeight = 120.dp * (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f)
-                    val available = maxHeight - 378.dp - errorHeight - bufferingHeight - extraTextHeight
-                    val stageHeight = available.coerceIn(140.dp, (maxWidth * 0.92f).coerceIn(140.dp, 418.dp))
+                    val extraTextHeight = 108.dp * (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f)
+                    val available = maxHeight - 322.dp - errorHeight - bufferingHeight - extraTextHeight
+                    val stageHeight = available.coerceIn(160.dp, (maxWidth * 0.94f).coerceIn(160.dp, 424.dp))
                     Column(
                         modifier = Modifier
                             .widthIn(max = 530.dp)
@@ -346,25 +381,50 @@ fun NowPlayingScreen(
 @Composable
 private fun PlayerHeader(
     lyricsVisible: Boolean,
+    qualityLabel: String,
     onCollapse: () -> Unit,
     onSelectPage: (Boolean) -> Unit,
+    onOpenQuality: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(
-        modifier.widthIn(max = 1000.dp).fillMaxWidth().padding(horizontal = 8.dp),
+        modifier.widthIn(max = 1000.dp).fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center
     ) {
-        IconButton(onClick = onCollapse, modifier = Modifier.align(Alignment.CenterStart).background(VinylColors.Panel, CircleShape)) {
-            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "收起", modifier = Modifier.size(28.dp))
+        IconButton(
+            onClick = onCollapse,
+            modifier = Modifier.align(Alignment.CenterStart).background(VinylColors.Panel, CircleShape)
+        ) {
+            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "收起", modifier = Modifier.size(26.dp))
         }
         Row(
-            modifier = Modifier.padding(horizontal = 48.dp)
-                .width(148.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f))
-                .background(VinylColors.Panel, CircleShape).padding(4.dp)
+            modifier = Modifier
+                .width(136.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.45f))
+                .background(VinylColors.Panel, CircleShape)
+                .padding(4.dp)
                 .selectableGroup()
         ) {
             PlayerTab("唱片", selected = !lyricsVisible) { onSelectPage(false) }
             PlayerTab("歌词", selected = lyricsVisible) { onSelectPage(true) }
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .heightIn(min = 38.dp)
+                .clip(CircleShape)
+                .background(VinylColors.AccentContainer)
+                .clickable(role = Role.Button, onClickLabel = "音质与音频信息", onClick = onOpenQuality)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = qualityLabel,
+                style = MaterialTheme.typography.labelMedium,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                color = VinylColors.Accent,
+                maxLines = 1
+            )
         }
     }
 }
@@ -375,13 +435,15 @@ private fun RowScope.PlayerTab(label: String, selected: Boolean, onClick: () -> 
         modifier = Modifier.weight(1f).clip(CircleShape)
             .then(if (selected) Modifier.background(VinylColors.Tile) else Modifier)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .heightIn(min = 44.dp),
+            .heightIn(min = 40.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = label, style = MaterialTheme.typography.titleMedium,
+            text = label,
+            style = MaterialTheme.typography.titleMedium,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) VinylColors.TileInk else VinylColors.SecondaryInk, maxLines = 1
+            color = if (selected) VinylColors.TileInk else VinylColors.SecondaryInk,
+            maxLines = 1
         )
     }
 }
@@ -392,49 +454,71 @@ private fun SongDetails(
     isFavorite: Boolean,
     isBuffering: Boolean,
     bytesPerSecond: Long,
-    onFavorite: () -> Unit
+    onFavorite: () -> Unit,
+    onAddToPlaylist: () -> Unit
 ) {
-    Box(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 48.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                track.title,
-                style = MaterialTheme.typography.headlineMedium,
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium,
-                color = VinylColors.SecondaryInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        IconButton(onClick = onFavorite, modifier = Modifier.align(Alignment.CenterEnd).background(VinylColors.Panel, CircleShape)) {
-            Icon(
-                if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                contentDescription = if (isFavorite) "取消喜欢" else "我喜欢",
-                tint = if (isFavorite) VinylColors.Rose else VinylColors.Ink
-            )
-        }
-    }
-    if (isBuffering) {
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            CircularProgressIndicator(Modifier.size(14.dp), color = VinylColors.Accent, strokeWidth = 2.dp)
-            Text(formatTransferSpeed(bytesPerSecond) ?: "缓冲中", style = MaterialTheme.typography.labelMedium)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    track.title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = VinylColors.SecondaryInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IconButton(
+                    onClick = onFavorite,
+                    modifier = Modifier.size(42.dp).background(VinylColors.Panel, CircleShape)
+                ) {
+                    Icon(
+                        if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = if (isFavorite) "取消喜欢" else "我喜欢",
+                        tint = if (isFavorite) VinylColors.Rose else VinylColors.Ink,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onAddToPlaylist,
+                    modifier = Modifier.size(42.dp).background(VinylColors.Panel, CircleShape)
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.PlaylistAdd,
+                        contentDescription = "加入歌单",
+                        tint = VinylColors.Ink,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
+        }
+        if (isBuffering) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                CircularProgressIndicator(Modifier.size(13.dp), color = VinylColors.Accent, strokeWidth = 2.dp)
+                Text(
+                    formatTransferSpeed(bytesPerSecond) ?: "缓冲中",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = VinylColors.SecondaryInk
+                )
+            }
         }
     }
 }
@@ -444,12 +528,15 @@ private fun SongDetails(
 private fun PlaybackTimeline(
     position: Long,
     duration: Long,
+    isScrubbing: Boolean,
     onScrub: (Float) -> Unit,
     onCommit: () -> Unit
 ) {
     val slider = remember { SliderState() }
     val fraction = (position.toFloat() / duration).coerceIn(0f, 1f)
-    SideEffect { slider.value = fraction }
+    LaunchedEffect(fraction, isScrubbing) {
+        if (!isScrubbing) slider.value = fraction
+    }
     Slider(
         state = slider,
         onValueChange = onScrub,
@@ -462,7 +549,8 @@ private fun PlaybackTimeline(
             Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(VinylColors.HairlineBorder)) {
                 Box(
                     Modifier.fillMaxWidth(state.value.coerceIn(0f, 1f))
-                        .fillMaxHeight().background(Brush.horizontalGradient(listOf(VinylColors.Accent, VinylColors.Rose)))
+                        .fillMaxHeight()
+                        .background(Brush.horizontalGradient(listOf(VinylColors.Accent, VinylColors.Rose)))
                 )
             }
         }
@@ -493,7 +581,7 @@ private fun Transport(
         PlaybackMode.SHUFFLE -> Icons.Rounded.Shuffle to "随机播放"
     }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -505,7 +593,7 @@ private fun Transport(
         }
         IconButton(
             onClick = onTogglePlayPause,
-            modifier = Modifier.size(68.dp).background(
+            modifier = Modifier.size(66.dp).background(
                 Brush.verticalGradient(listOf(Color(0xFFFFE3BA), Color(0xFFFFA342))), CircleShape
             )
         ) {
@@ -525,13 +613,13 @@ private fun Transport(
     }
 }
 
+/** Plan A minimal borderless 4-icon bottom utility bar. */
 @Composable
 private fun PlayerTools(
     track: Track,
     trackKey: String,
     uiState: MusicUiState,
     isCached: Boolean,
-    onAddToPlaylist: () -> Unit,
     onOpenEqualizer: () -> Unit,
     onOpenPlaybackSpeed: () -> Unit,
     onOpenSleepTimer: () -> Unit,
@@ -556,33 +644,32 @@ private fun PlayerTools(
         else -> "缓存"
     }
     val canCache = track.isRemoteStream && !isCached && !caching && !pending
+    val cacheColor = when {
+        isCached -> VinylColors.LosslessEmerald
+        caching || pending -> VinylColors.Accent
+        else -> VinylColors.SecondaryInk
+    }
+
     Row(
-        Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(24.dp))
-            .background(VinylColors.Panel).padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(top = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         PlayerTool(
-            label = "加歌单",
-            icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-            active = false,
-            onClick = onAddToPlaylist
-        )
-        PlayerTool(
             label = "均衡器",
             icon = Icons.Rounded.Tune,
-            active = uiState.equalizer.enabled || uiState.equalizer.bassBoostEnabled,
+            tint = if (uiState.equalizer.enabled || uiState.equalizer.bassBoostEnabled) VinylColors.Accent else VinylColors.SecondaryInk,
             onClick = onOpenEqualizer
         )
         PlayerTool(
             label = "倍速",
             topText = "${uiState.playbackSpeed}×",
-            active = uiState.playbackSpeed != 1f,
+            tint = if (uiState.playbackSpeed != 1f) VinylColors.Accent else VinylColors.SecondaryInk,
             onClick = onOpenPlaybackSpeed
         )
         PlayerTool(
             label = timerLabel,
             icon = Icons.Rounded.Timer,
-            active = timer.isActive,
+            tint = if (timer.isActive) VinylColors.Accent else VinylColors.SecondaryInk,
             onClick = onOpenSleepTimer
         )
         PlayerTool(
@@ -592,7 +679,7 @@ private fun PlayerTools(
                 isCached -> Icons.Rounded.CheckCircleOutline
                 else -> Icons.Rounded.FileDownload
             },
-            active = isCached || caching || pending,
+            tint = cacheColor,
             onClick = if (canCache) onCache else null
         )
     }
@@ -601,33 +688,39 @@ private fun PlayerTools(
 @Composable
 private fun RowScope.PlayerTool(
     label: String,
-    active: Boolean,
+    tint: Color,
     onClick: (() -> Unit)?,
     icon: ImageVector? = null,
     topText: String = ""
 ) {
-    val color = if (active) VinylColors.Accent else VinylColors.SecondaryInk
     Column(
         modifier = Modifier
             .weight(1f)
-            .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(16.dp))
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(21.dp))
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
         } else {
             Text(
-                topText, color = color, fontSize = 14.sp, lineHeight = 21.sp,
-                fontWeight = FontWeight.SemiBold, maxLines = 1
+                topText,
+                color = tint,
+                fontSize = 14.sp,
+                lineHeight = 21.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
             )
         }
         Text(
-            label, color = color, style = MaterialTheme.typography.labelMedium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis
+            label,
+            color = tint,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -635,14 +728,15 @@ private fun RowScope.PlayerTool(
 @Composable
 private fun CompactErrorBar(
     error: PlaybackErrorUi,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onSkipNext: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = VinylColors.ErrorContainer,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp)
+            .padding(bottom = 8.dp)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -650,14 +744,32 @@ private fun CompactErrorBar(
         ) {
             Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = VinylColors.ErrorCrimson, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = error.title,
-                style = MaterialTheme.typography.bodyMedium,
-                color = VinylColors.Ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = error.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = VinylColors.Ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (error.detail.isNotBlank()) {
+                    Text(
+                        text = error.detail,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VinylColors.SecondaryInk,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            TextButton(
+                onClick = onSkipNext,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Text("下一首", style = MaterialTheme.typography.labelMedium, color = VinylColors.Ink)
+            }
             Button(
                 onClick = onRetry,
                 colors = ButtonDefaults.buttonColors(
@@ -670,6 +782,26 @@ private fun CompactErrorBar(
                 Text("重试", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             }
         }
+    }
+}
+
+private fun compactQualityBadge(
+    track: Track,
+    spec: PlaybackAudioSpec,
+    uiState: MusicUiState,
+    canChooseQuality: Boolean
+): String {
+    if (canChooseQuality) {
+        val rate = uiState.playbackQualityKbps ?: if (uiState.isOnWifi) uiState.wifiQualityKbps else uiState.cellularQualityKbps
+        if (rate > 0) return "${rate}k"
+    }
+    if (track.qualityInfo.tier == AudioQualityTier.HI_RES) return "Hi-Res"
+    val fmt = spec.summary.substringBefore(" ·").trim()
+    return when {
+        fmt in setOf("FLAC", "WAV", "ALAC", "AAC", "MP3", "OGG", "OPUS", "DSD") -> fmt
+        track.qualityInfo.formatLabel != "AUDIO" -> track.qualityInfo.formatLabel
+        canChooseQuality -> "音质"
+        else -> "音频"
     }
 }
 

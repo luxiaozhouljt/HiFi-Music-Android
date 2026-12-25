@@ -62,6 +62,7 @@ import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
 fun AddToPlaylistSheet(
     track: Track,
     playlists: List<UserPlaylist>,
+    resolvePlaylistArtwork: (UserPlaylist) -> String?,
     onDismiss: () -> Unit,
     onSelectPlaylist: (String) -> Unit,
     onCreateAndAdd: (String) -> Unit
@@ -107,7 +108,8 @@ fun AddToPlaylistSheet(
                     }
                 }
                 items(playlists, key = { it.id }) { playlist ->
-                    PlaylistChoice(playlist, key) {
+                    val artwork = remember(playlist, playlists) { resolvePlaylistArtwork(playlist) }
+                    PlaylistChoice(playlist, key, artwork) {
                         onSelectPlaylist(playlist.id)
                         onDismiss()
                     }
@@ -146,13 +148,15 @@ private fun SheetSongHeader(title: String, track: Track, onDismiss: () -> Unit) 
 }
 
 @Composable
-private fun PlaylistChoice(playlist: UserPlaylist, trackKey: String, onAdd: () -> Unit) {
+private fun PlaylistChoice(
+    playlist: UserPlaylist,
+    trackKey: String,
+    artwork: String?,
+    onAdd: () -> Unit
+) {
     val added = remember(playlist, trackKey) {
         if (playlist.trackKeys.isNotEmpty()) trackKey in playlist.trackKeys
         else playlist.importedTracks.any { it.stableKey == trackKey }
-    }
-    val artwork = remember(playlist) {
-        playlist.importedTracks.firstOrNull { !it.artworkUri.isNullOrBlank() }?.artworkUri
     }
     val count = playlist.trackKeys.size.takeIf { it > 0 } ?: playlist.importedTracks.size
     Row(

@@ -28,11 +28,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.luxiaozhouljt.hifimusic.core.model.Track
-import com.luxiaozhouljt.hifimusic.ui.components.AmbientBackdrop
 import com.luxiaozhouljt.hifimusic.ui.components.RoundIconButton
 import com.luxiaozhouljt.hifimusic.ui.components.TrackRowItem
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
@@ -56,14 +56,13 @@ fun TrackCollectionScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(VinylColors.Background)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {}
             )
     ) {
-        AmbientBackdrop(modifier = Modifier.fillMaxSize(), glowStrength = 0.34f)
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -79,13 +78,14 @@ fun TrackCollectionScreen(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "返回",
                     onClick = onBack,
-                    size = 38.dp
+                    size = 40.dp
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        fontFamily = FontFamily.Serif,
                         color = VinylColors.Ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -122,7 +122,7 @@ fun TrackCollectionScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
                 ) {
                     itemsIndexed(
                         items = tracks,

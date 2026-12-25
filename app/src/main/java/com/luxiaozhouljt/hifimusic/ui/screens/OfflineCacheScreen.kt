@@ -42,11 +42,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.luxiaozhouljt.hifimusic.core.model.Track
-import com.luxiaozhouljt.hifimusic.ui.components.AmbientBackdrop
 import com.luxiaozhouljt.hifimusic.ui.components.RoundIconButton
 import com.luxiaozhouljt.hifimusic.ui.components.TrackRowItem
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
@@ -103,14 +103,13 @@ fun OfflineCacheScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(VinylColors.Background)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {}
             )
     ) {
-        AmbientBackdrop(modifier = Modifier.fillMaxSize(), glowStrength = 0.35f)
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -127,13 +126,14 @@ fun OfflineCacheScreen(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "返回",
                     onClick = onBack,
-                    size = 38.dp
+                    size = 40.dp
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "离线与存储",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        fontFamily = FontFamily.Serif,
                         color = VinylColors.Ink
                     )
                     Text(
@@ -147,7 +147,7 @@ fun OfflineCacheScreen(
                         icon = Icons.Rounded.DeleteSweep,
                         contentDescription = "清空全部缓存",
                         onClick = { confirmClearAll = true },
-                        size = 38.dp
+                        size = 40.dp
                     )
                 }
             }
@@ -155,15 +155,19 @@ fun OfflineCacheScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item(key = "cover_storage") {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(VinylColors.Panel)
+                            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("封面缓存", modifier = Modifier.weight(1f), color = VinylColors.Ink)
-                        Text(formatBytesMb(uiState.cacheStats.imageCacheBytes), color = VinylColors.SecondaryInk)
+                        Text("封面缓存", modifier = Modifier.weight(1f), color = VinylColors.Ink, style = MaterialTheme.typography.bodyLarge)
+                        Text(formatBytesMb(uiState.cacheStats.imageCacheBytes), color = VinylColors.SecondaryInk, style = MaterialTheme.typography.bodyMedium)
                         TextButton(
                             enabled = !uiState.isClearingCache && uiState.cacheStats.imageCacheBytes > 0,
                             onClick = { confirmCovers = true }

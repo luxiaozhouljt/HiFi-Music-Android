@@ -34,10 +34,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,7 +59,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -136,7 +143,16 @@ fun HomeScreen(
                 onGoScanLocal = onGoScanLocal,
                 onGoRemoteServers = onGoRemoteServers
             )
-            else -> DiscoveryFeed(uiState, onOpenAlbum, onOpenRecents, onSelectTrack)
+            else -> DiscoveryFeed(
+                uiState = uiState,
+                onOpenAlbum = onOpenAlbum,
+                onOpenRecents = onOpenRecents,
+                onSelectTrack = onSelectTrack,
+                onEnqueueNext = onEnqueueNext,
+                onToggleFavorite = onToggleFavorite,
+                onAddToPlaylist = onAddToPlaylist,
+                onCacheTracksOffline = onCacheTracksOffline
+            )
         }
     }
 }
@@ -239,7 +255,7 @@ private fun SearchLibrary(
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
     ) {
         itemsIndexed(results, key = { index, track -> "search_${track.stableKey}_$index" }) { index, track ->
             TrackRowItem(
@@ -295,25 +311,25 @@ private fun DiscoveryFeed(
     uiState: MusicUiState,
     onOpenAlbum: (AlbumGroup) -> Unit,
     onOpenRecents: () -> Unit,
-    onSelectTrack: (List<Track>, Int) -> Unit
+    onSelectTrack: (List<Track>, Int) -> Unit,
+    onEnqueueNext: (Track) -> Unit,
+    onToggleFavorite: (Track) -> Unit,
+    onAddToPlaylist: (Track) -> Unit,
+    onCacheTracksOffline: (String, List<Track>) -> Unit
 ) {
-    // Resolving a local track key can hash its URI. Keep library indexing off the playback UI.
     val library = uiState.allTracks
-    val lookup by produceState<Map<String, Track>>(emptyMap(), library) {
-        value = withContext(Dispatchers.Default) { library.associateBy { it.stableKey } }
-    }
-    val recents = remember(lookup, uiState.recentTrackKeys) {
-        uiState.recentTrackKeys.mapNotNull { lookup[it] }
-    }
+    val recents = uiState.recentTracks
     val albums = remember(uiState.albums) { uiState.albums.take(12) }
     val scope = rememberCoroutineScope()
+    var launchingMix by remember { mutableStateOf(false) }
     val recentKeys = uiState.recentTrackKeys
-    val hour = LocalTime.now().hour
-    val greeting = when (hour) {
-        in 5..10 -> "早上好"
-        in 11..13 -> "中午好"
-        in 14..17 -> "下午好"
-        else -> "晚上好"
+    val greeting = remember {
+        when (LocalTime.now().hour) {
+            in 5..10 -> "早上好"
+            in 11..13 -> "中午好"
+            in 14..17 -> "下午好"
+            else -> "晚上好"
+        }
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -337,11 +353,17 @@ private fun DiscoveryFeed(
                 )
             }
             DiscoveryCards(albums, onOpenAlbum) {
+                if (launchingMix) return@DiscoveryCards
+                launchingMix = true
                 scope.launch {
-                    val mix = withContext(Dispatchers.Default) {
-                        TrackLibraryEngine.discoveryMix(library, recentKeys)
+                    try {
+                        val mix = withContext(Dispatchers.Default) {
+                            TrackLibraryEngine.discoveryMix(library, recentKeys)
+                        }
+                        if (mix.isNotEmpty()) onSelectTrack(mix, 0)
+                    } finally {
+                        launchingMix = false
                     }
-                    if (mix.isNotEmpty()) onSelectTrack(mix, 0)
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -381,9 +403,17 @@ private fun DiscoveryFeed(
             }
         }
         itemsIndexed(recents.take(5), key = { index, track -> "recent_${index}_${track.stableKey}" }) { index, track ->
-            RecentTrack(track, track.stableKey == uiState.currentTrack?.stableKey) {
-                onSelectTrack(recents, index)
-            }
+            RecentTrack(
+                track = track,
+                isCurrent = track.stableKey == uiState.currentTrack?.stableKey,
+                isFavorite = track.stableKey in uiState.favoriteKeys,
+                isCachedOffline = track.stableKey in uiState.cachedTrackKeys,
+                onPlay = { onSelectTrack(recents, index) },
+                onEnqueueNext = { onEnqueueNext(track) },
+                onToggleFavorite = { onToggleFavorite(track) },
+                onAddToPlaylist = { onAddToPlaylist(track) },
+                onCacheOffline = { onCacheTracksOffline(track.title, listOf(track)) }
+            )
         }
     }
 }
@@ -510,13 +540,27 @@ private fun AlbumPages(albums: List<AlbumGroup>, modifier: Modifier, onOpen: (Al
     }
 }
 
+/** Plan A enhanced RecentTrack tile: retains v4.2.1 light rounded card + adds quick action overflow menu. */
 @Composable
-private fun RecentTrack(track: Track, isCurrent: Boolean, onPlay: () -> Unit) {
+private fun RecentTrack(
+    track: Track,
+    isCurrent: Boolean,
+    isFavorite: Boolean,
+    isCachedOffline: Boolean,
+    onPlay: () -> Unit,
+    onEnqueueNext: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onCacheOffline: () -> Unit
+) {
+    var menuExpanded by remember(track.stableKey) { mutableStateOf(false) }
+
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(20.dp)).background(VinylColors.Tile)
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (isCurrent) Color(0xFFF3E8FF) else VinylColors.Tile)
             .clickable(role = Role.Button, onClick = onPlay).heightIn(min = 66.dp)
-            .padding(start = 11.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
+            .padding(start = 11.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         CoverArtwork(track.artworkUri, contentDescription = null, size = 46.dp, cornerRadius = 23.dp)
@@ -535,14 +579,79 @@ private fun RecentTrack(track: Track, isCurrent: Boolean, onPlay: () -> Unit) {
             )
         }
         if (isCurrent) {
-            Text("当前歌曲", style = MaterialTheme.typography.labelMedium, color = VinylColors.TileAccent,
-                modifier = Modifier.background(Color(0xFFF1E3FF), CircleShape).padding(horizontal = 9.dp, vertical = 4.dp))
+            Text(
+                "当前歌曲",
+                style = MaterialTheme.typography.labelMedium,
+                color = VinylColors.TileAccent,
+                modifier = Modifier
+                    .background(Color(0xFFE7D1FF), CircleShape)
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
+            )
         } else {
             Text(
                 text = if (track.durationMs > 0) Track.formatDuration(track.durationMs).removePrefix("0") else "–:––",
                 style = MaterialTheme.typography.bodyMedium,
                 color = VinylColors.TileSecondary
             )
+        }
+        Box {
+            IconButton(
+                onClick = { menuExpanded = true },
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "更多操作",
+                    tint = VinylColors.TileSecondary,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                containerColor = VinylColors.ElevatedCard
+            ) {
+                DropdownMenuItem(
+                    text = { Text("下一首播放", color = VinylColors.Ink) },
+                    leadingIcon = { Icon(Icons.Rounded.QueuePlayNext, contentDescription = null, tint = VinylColors.Accent) },
+                    onClick = {
+                        menuExpanded = false
+                        onEnqueueNext()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(if (isFavorite) "取消喜欢" else "我喜欢", color = VinylColors.Ink) },
+                    leadingIcon = {
+                        Icon(
+                            if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = null,
+                            tint = if (isFavorite) VinylColors.Rose else VinylColors.SecondaryInk
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onToggleFavorite()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("加入歌单", color = VinylColors.Ink) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null, tint = VinylColors.SecondaryInk) },
+                    onClick = {
+                        menuExpanded = false
+                        onAddToPlaylist()
+                    }
+                )
+                if (track.isRemoteStream) {
+                    DropdownMenuItem(
+                        text = { Text(if (isCachedOffline) "重新离线缓存" else "离线缓存", color = VinylColors.Ink) },
+                        leadingIcon = { Icon(Icons.Rounded.CloudDownload, contentDescription = null, tint = VinylColors.LosslessEmerald) },
+                        onClick = {
+                            menuExpanded = false
+                            onCacheOffline()
+                        }
+                    )
+                }
+            }
         }
     }
 }

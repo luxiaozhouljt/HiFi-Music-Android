@@ -8,7 +8,6 @@ import androidx.media3.datasource.TransferListener
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 enum class SleepTimerMode {
@@ -30,16 +29,6 @@ data class LiveDecodedAudioMeta(
     val mimeType: String? = null
 )
 
-data class AudioTelemetry(
-    val bands: List<Float> = List(16) { 0f },
-    val leftVu: Float = 0f,
-    val rightVu: Float = 0f
-) {
-    companion object {
-        val SILENT = AudioTelemetry()
-    }
-}
-
 @OptIn(UnstableApi::class)
 object PlaybackServiceBridge {
     internal val streamRecovery = StreamRecovery()
@@ -53,32 +42,12 @@ object PlaybackServiceBridge {
     private val _liveDecodedMeta = MutableStateFlow(LiveDecodedAudioMeta())
     val liveDecodedMeta: StateFlow<LiveDecodedAudioMeta> = _liveDecodedMeta.asStateFlow()
 
-    private val _audioTelemetry = MutableStateFlow(AudioTelemetry.SILENT)
-    val audioTelemetry: StateFlow<AudioTelemetry> = _audioTelemetry.asStateFlow()
-
     private val _stereoBalance = MutableStateFlow(0f)
     val stereoBalance: StateFlow<Float> = _stereoBalance.asStateFlow()
 
     @Volatile
     var stereoBalanceValue: Float = 0f
         private set
-
-    private val spectrumObserverCount = AtomicInteger(0)
-
-    val hasSpectrumObservers: Boolean
-        get() = spectrumObserverCount.get() > 0
-
-    fun acquireSpectrumObserver() {
-        spectrumObserverCount.incrementAndGet()
-    }
-
-    fun releaseSpectrumObserver() {
-        val next = spectrumObserverCount.decrementAndGet()
-        if (next <= 0) {
-            spectrumObserverCount.set(0)
-            _audioTelemetry.value = AudioTelemetry.SILENT
-        }
-    }
 
     fun setStereoBalance(balance: Float) {
         val clamped = balance.coerceIn(-1f, 1f)
@@ -142,10 +111,6 @@ object PlaybackServiceBridge {
 
     fun updateLiveDecodedMeta(meta: LiveDecodedAudioMeta) {
         _liveDecodedMeta.value = meta
-    }
-
-    fun updateAudioTelemetry(telemetry: AudioTelemetry) {
-        _audioTelemetry.value = telemetry
     }
 
     fun requestNotificationRefresh() {

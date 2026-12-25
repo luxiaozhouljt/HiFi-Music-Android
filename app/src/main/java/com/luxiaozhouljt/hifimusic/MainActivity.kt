@@ -154,6 +154,7 @@ private fun XingXianApp(
     var activeTab by rememberSaveable { mutableStateOf(RootTab.DISCOVER) }
     var subPage by rememberSaveable { mutableStateOf(SubPage.NONE) }
     var parentSubPage by rememberSaveable { mutableStateOf(SubPage.NONE) }
+    var libraryInitialTab by rememberSaveable { mutableStateOf(LibraryViewTab.SONGS) }
 
     var activePlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -293,12 +294,11 @@ private fun XingXianApp(
                 }
                 Column(modifier = Modifier.background(VinylColors.Background)) {
                     uiState.currentTrack?.let { currentTrack ->
-                        MiniPlayerBar(
+                        MiniPlayerSlot(
                             track = currentTrack,
                             isPlaying = uiState.isPlaying,
                             isBuffering = uiState.isBuffering,
-                            positionMs = uiState.positionMs,
-                            durationMs = uiState.durationMs.coerceAtLeast(currentTrack.durationMs),
+                            playbackProgress = viewModel.playbackProgress,
                             onExpand = { showNowPlaying = true },
                             onTogglePlayPause = viewModel::togglePlayPause,
                             onSkipNext = viewModel::skipNext,
@@ -367,12 +367,16 @@ private fun XingXianApp(
                     RootTab.MINE -> MineScreen(
                         uiState = uiState,
                         resolvePlaylistTracks = viewModel::resolvePlaylistTracks,
-                        onOpenLibrary = { openSubPage(SubPage.LIBRARY) },
+                        onOpenLibraryTab = { tab ->
+                            libraryInitialTab = tab
+                            openSubPage(SubPage.LIBRARY)
+                        },
                         onOpenFavorites = { openSubPage(SubPage.FAVORITES) },
                         onOpenOfflineCached = {
                             viewModel.refreshCacheStats()
                             openSubPage(SubPage.OFFLINE_CACHED)
                         },
+                        onOpenRecents = { openSubPage(SubPage.RECENTS) },
                         onOpenPlaylist = { pl ->
                             activePlaylistId = pl.id
                             openSubPage(SubPage.PLAYLIST_DETAIL)
@@ -397,7 +401,7 @@ private fun XingXianApp(
                     when (subPage) {
                         SubPage.LIBRARY -> LibraryScreen(
                             uiState = uiState,
-                            initialTab = LibraryViewTab.SONGS,
+                            initialTab = libraryInitialTab,
                             onBack = ::navigateBackSubPage,
                             onSelectTrack = ::selectTrack,
                             onPlayAll = { viewModel.playTracks(it) },
@@ -458,9 +462,10 @@ private fun XingXianApp(
                         SubPage.PLAYLIST_DETAIL -> {
                             val pl = activePlaylist
                             if (pl != null) {
+                                val resolved = remember(pl, uiState.trackByKey) { viewModel.resolvePlaylistTracks(pl) }
                                 TrackCollectionScreen(
                                     title = pl.name,
-                                    tracks = viewModel.resolvePlaylistTracks(pl),
+                                    tracks = resolved,
                                     uiState = uiState,
                                     onBack = ::navigateBackSubPage,
                                     onSelectTrack = ::selectTrack,
@@ -550,6 +555,7 @@ private fun XingXianApp(
         ) {
             NowPlayingScreen(
                 uiState = uiState,
+                playbackProgress = viewModel.playbackProgress,
                 onCollapse = { showNowPlaying = false },
                 onTogglePlayPause = viewModel::togglePlayPause,
                 onSkipNext = viewModel::skipNext,
@@ -574,13 +580,18 @@ private fun XingXianApp(
         // Floating Glass Pill Toast — sits cleanly above mini-player on main pages (never blocking headers),
         // and beneath the top chevron when Now Playing is expanded. Auto-dismisses after 1.8s.
         val isNowPlayingVisible = showNowPlaying && uiState.currentTrack != null
+        val isDockHidden = subPage == SubPage.SETTINGS || subPage == SubPage.ABOUT || subPage == SubPage.REMOTE_SERVERS
         val toastModifier = if (isNowPlayingVisible) {
             Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
                 .padding(top = 56.dp, start = 24.dp, end = 24.dp)
         } else {
-            val bottomOffset = if (uiState.currentTrack != null) 142.dp else 74.dp
+            val bottomOffset = when {
+                isDockHidden -> 24.dp
+                uiState.currentTrack != null -> 142.dp
+                else -> 74.dp
+            }
             Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
@@ -676,6 +687,7 @@ private fun XingXianApp(
         AddToPlaylistSheet(
             track = target,
             playlists = uiState.playlists,
+            resolvePlaylistArtwork = viewModel::resolvePlaylistArtwork,
             onDismiss = { trackToAddToPlaylist = null },
             onSelectPlaylist = { plId -> viewModel.addTrackToPlaylist(plId, target) },
             onCreateAndAdd = { name -> viewModel.createPlaylistWithTrack(name, target) }
@@ -697,11 +709,41 @@ private fun XingXianApp(
     uiState.originalOffer?.let { offer ->
         uiState.currentTrack?.let { track ->
             OriginalQualityDialog(
-                track, offer, viewModel::playOriginalOnce, viewModel::dismissOriginal,
+                track = track,
+                offer = offer,
+                onConfirmOnce = viewModel::playOriginalOnce,
+                onConfirmAlways = viewModel::useOriginalQualityAlways,
+                onDismiss = viewModel::dismissOriginal,
                 onUnmeteredWifi = uiState.isOnWifi
             )
         }
     }
+}
+
+/** Isolates 250ms playback progress collection so the root Scaffold never recomposes during playback. */
+@Composable
+private fun MiniPlayerSlot(
+    track: Track,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    playbackProgress: kotlinx.coroutines.flow.StateFlow<com.luxiaozhouljt.hifimusic.viewmodel.PlaybackProgressState>,
+    onExpand: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSkipNext: () -> Unit,
+    onSkipPrevious: () -> Unit
+) {
+    val progress by playbackProgress.collectAsStateWithLifecycle()
+    MiniPlayerBar(
+        track = track,
+        isPlaying = isPlaying,
+        isBuffering = isBuffering,
+        positionMs = progress.positionMs,
+        durationMs = progress.durationMs.coerceAtLeast(track.durationMs),
+        onExpand = onExpand,
+        onTogglePlayPause = onTogglePlayPause,
+        onSkipNext = onSkipNext,
+        onSkipPrevious = onSkipPrevious
+    )
 }
 
 private fun hasNotificationPermission(context: Context): Boolean {

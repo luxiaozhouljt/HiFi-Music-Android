@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -30,12 +32,12 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.QueuePlayNext
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,10 +50,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -73,31 +73,6 @@ import com.luxiaozhouljt.hifimusic.core.model.AudioQualityTier
 import com.luxiaozhouljt.hifimusic.core.model.Track
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
 
-/**
- * Warm paper background for secondary screens.
- */
-@Composable
-fun AmbientBackdrop(
-    modifier: Modifier = Modifier,
-    glowStrength: Float = 0.42f
-) {
-    Box(
-        modifier = modifier
-            .background(VinylColors.Background)
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(
-                        VinylColors.Glow.copy(alpha = glowStrength),
-                        VinylColors.Glow.copy(alpha = glowStrength * 0.25f),
-                        Color.Transparent
-                    ),
-                    center = Offset(780f, 120f),
-                    radius = 920f
-                )
-            )
-    )
-}
-
 @Composable
 fun RoundIconButton(
     icon: ImageVector,
@@ -106,23 +81,19 @@ fun RoundIconButton(
     modifier: Modifier = Modifier,
     size: Dp = 40.dp
 ) {
-    val borderColor = VinylColors.HairlineBorder
-    val bgColor = VinylColors.Panel
-    val tint = VinylColors.Ink
     Box(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(bgColor)
-            .border(1.dp, borderColor, CircleShape)
+            .background(VinylColors.Panel)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier.size(18.dp)
+            tint = VinylColors.Ink,
+            modifier = Modifier.size(20.dp)
         )
     }
 }
@@ -130,18 +101,28 @@ fun RoundIconButton(
 @Composable
 fun QualityBadgePill(
     quality: AudioQualityInfo,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onLightSurface: Boolean = false
 ) {
-    val (bg, fg) = when (quality.tier) {
-        AudioQualityTier.HI_RES -> VinylColors.AccentContainer to VinylColors.Accent
-        AudioQualityTier.LOSSLESS_FLAC, AudioQualityTier.LOSSLESS_WAV -> Color(0x1E4ADE80) to VinylColors.LosslessEmerald
-        AudioQualityTier.HQ_320 -> VinylColors.ElevatedCard to VinylColors.Ink
-        AudioQualityTier.STANDARD_LOSSY, AudioQualityTier.UNKNOWN -> VinylColors.Panel to VinylColors.SecondaryInk
+    val (bg, fg) = if (onLightSurface) {
+        when (quality.tier) {
+            AudioQualityTier.HI_RES -> VinylColors.AccentContainer to VinylColors.Accent
+            AudioQualityTier.LOSSLESS_FLAC, AudioQualityTier.LOSSLESS_WAV -> Color(0xFFE0F7EC) to Color(0xFF157A50)
+            AudioQualityTier.HQ_320 -> Color(0xFFF1E6FA) to VinylColors.TileAccent
+            AudioQualityTier.STANDARD_LOSSY, AudioQualityTier.UNKNOWN -> Color(0xFFEFEDF3) to VinylColors.TileSecondary
+        }
+    } else {
+        when (quality.tier) {
+            AudioQualityTier.HI_RES -> VinylColors.AccentContainer to VinylColors.Accent
+            AudioQualityTier.LOSSLESS_FLAC, AudioQualityTier.LOSSLESS_WAV -> Color(0x1E4ADE80) to VinylColors.LosslessEmerald
+            AudioQualityTier.HQ_320 -> VinylColors.ElevatedCard to VinylColors.Ink
+            AudioQualityTier.STANDARD_LOSSY, AudioQualityTier.UNKNOWN -> VinylColors.Panel to VinylColors.SecondaryInk
+        }
     }
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(5.dp))
             .background(bg)
             .padding(horizontal = 5.dp, vertical = 1.dp)
     ) {
@@ -200,16 +181,16 @@ fun VinylAlbumSleeveCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(20.dp))
+            .background(VinylColors.Panel)
             .clickable(onClick = onClick)
+            .padding(10.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .shadow(12.dp, RoundedCornerShape(16.dp))
-                .clip(RoundedCornerShape(16.dp))
-                .border(0.8.dp, VinylColors.HairlineBorder, RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .background(VinylColors.ElevatedCard),
             contentAlignment = Alignment.Center
         ) {
@@ -229,10 +210,12 @@ fun VinylAlbumSleeveCard(
             }
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .shadow(10.dp, CircleShape)
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp)
+                    .size(38.dp)
+                    .shadow(8.dp, CircleShape)
                     .clip(CircleShape)
-                    .background(VinylColors.Background.copy(alpha = 0.94f))
+                    .background(VinylColors.Background.copy(alpha = 0.92f))
                     .clickable(onClick = onQuickPlay ?: onClick),
                 contentAlignment = Alignment.Center
             ) {
@@ -240,25 +223,25 @@ fun VinylAlbumSleeveCard(
                     imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = "播放专辑",
                     tint = VinylColors.Ink,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = album.artist,
-            style = MaterialTheme.typography.labelMedium,
-            color = VinylColors.SecondaryInk,
+            text = album.name,
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+            color = VinylColors.Ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = album.name,
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-            color = VinylColors.Ink,
-            maxLines = 2,
+            text = album.artist,
+            style = MaterialTheme.typography.labelMedium,
+            color = VinylColors.SecondaryInk,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
     }
@@ -273,15 +256,18 @@ fun ArtistCircleCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(20.dp))
+            .background(VinylColors.Panel)
             .clickable(onClick = onClick)
+            .padding(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(16.dp))
-                .border(0.8.dp, VinylColors.HairlineBorder, RoundedCornerShape(16.dp))
+                .clip(CircleShape)
+                .border(1.dp, VinylColors.HairlineBorder, CircleShape)
                 .background(VinylColors.ElevatedCard),
             contentAlignment = Alignment.Center
         ) {
@@ -316,6 +302,10 @@ fun ArtistCircleCard(
     }
 }
 
+/**
+ * Unified v4.2.1 light-tile track row shared across Library, Search, Album Detail, Playlists,
+ * Favorites, Recents, and Offline Storage for visual consistency with Home & Mine cards.
+ */
 @Composable
 fun TrackRowItem(
     track: Track,
@@ -332,164 +322,161 @@ fun TrackRowItem(
     extraMenuActionLabel: String? = null,
     onExtraMenuAction: (() -> Unit)? = null
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
+    var menuExpanded by remember(track.stableKey) { mutableStateOf(false) }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (isCurrentTrack) VinylColors.AccentContainer else Color.Transparent)
-                .clickable(onClick = onClick)
-                .padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box {
-                CoverArtwork(
-                    artworkUri = track.artworkUri,
-                    contentDescription = track.title,
-                    size = 48.dp,
-                    cornerRadius = 10.dp
-                )
-                if (isCurrentTrack) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(VinylColors.Background.copy(alpha = 0.56f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            tint = VinylColors.Accent,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = if (isCurrentTrack) FontWeight.SemiBold else FontWeight.Medium
-                    ),
-                    color = if (isCurrentTrack) VinylColors.Accent else VinylColors.Ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    QualityBadgePill(quality = track.qualityInfo)
-                    if (isCachedOffline) {
-                        Icon(
-                            imageVector = Icons.Rounded.CloudDone,
-                            contentDescription = null,
-                            tint = VinylColors.LosslessEmerald,
-                            modifier = Modifier.size(12.dp)
-                        )
-                    }
-                    Text(
-                        text = "${track.artist} · ${track.album}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = VinylColors.SecondaryInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(4.dp))
-
-            IconButton(
-                onClick = onToggleFavorite,
-                modifier = Modifier.size(34.dp)
-            ) {
-                Icon(
-                    imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = "收藏",
-                    tint = if (isFavorite) VinylColors.Accent else VinylColors.DimText,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
-            Box {
-                IconButton(
-                    onClick = { menuExpanded = true },
-                    modifier = Modifier.size(34.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (isCurrentTrack) Color(0xFFF3E8FF) else VinylColors.Tile)
+            .clickable(onClick = onClick)
+            .heightIn(min = 66.dp)
+            .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box {
+            CoverArtwork(
+                artworkUri = track.artworkUri,
+                contentDescription = track.title,
+                size = 46.dp,
+                cornerRadius = 14.dp
+            )
+            if (isCurrentTrack) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(VinylColors.Background.copy(alpha = 0.54f)),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "更多",
-                        tint = VinylColors.SecondaryInk,
-                        modifier = Modifier.size(19.dp)
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = VinylColors.Accent,
+                        modifier = Modifier.size(21.dp)
                     )
-                }
-
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                    containerColor = VinylColors.ElevatedCard
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("下一首播放", color = VinylColors.Ink) },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.QueuePlayNext, contentDescription = null, tint = VinylColors.Accent)
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onEnqueueNext()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("加入歌单", color = VinylColors.Ink) },
-                        leadingIcon = {
-                            Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null, tint = VinylColors.SecondaryInk)
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onAddToPlaylist()
-                        }
-                    )
-                    if (track.isRemoteStream && onCacheOffline != null) {
-                        DropdownMenuItem(
-                            text = { Text(if (isCachedOffline) "重新离线缓存" else "离线缓存", color = VinylColors.Ink) },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.CloudDownload, contentDescription = null, tint = VinylColors.LosslessEmerald)
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onCacheOffline()
-                            }
-                        )
-                    }
-                    if (extraMenuActionLabel != null && onExtraMenuAction != null) {
-                        DropdownMenuItem(
-                            text = { Text(extraMenuActionLabel, color = VinylColors.ErrorCrimson) },
-                            onClick = {
-                                menuExpanded = false
-                                onExtraMenuAction()
-                            }
-                        )
-                    }
                 }
             }
         }
-        HorizontalDivider(
-            color = VinylColors.SubtleDivider,
-            thickness = 0.5.dp,
-            modifier = Modifier.padding(start = 70.dp, end = 12.dp)
-        )
+
+        Spacer(modifier = Modifier.width(11.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = if (isCurrentTrack) VinylColors.TileAccent else VinylColors.TileInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                QualityBadgePill(quality = track.qualityInfo, onLightSurface = true)
+                if (isCachedOffline) {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudDone,
+                        contentDescription = null,
+                        tint = Color(0xFF157A50),
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+                Text(
+                    text = "${track.artist} · ${track.album}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = VinylColors.TileSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+            }
+        }
+
+        IconButton(
+            onClick = onToggleFavorite,
+            modifier = Modifier.size(34.dp)
+        ) {
+            Icon(
+                imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                contentDescription = "收藏",
+                tint = if (isFavorite) Color(0xFFE05297) else VinylColors.TileSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        Box {
+            IconButton(
+                onClick = { menuExpanded = true },
+                modifier = Modifier.size(34.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "更多",
+                    tint = VinylColors.TileSecondary,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                containerColor = VinylColors.ElevatedCard
+            ) {
+                DropdownMenuItem(
+                    text = { Text("下一首播放", color = VinylColors.Ink) },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.QueuePlayNext, contentDescription = null, tint = VinylColors.Accent)
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onEnqueueNext()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("加入歌单", color = VinylColors.Ink) },
+                    leadingIcon = {
+                        Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null, tint = VinylColors.SecondaryInk)
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onAddToPlaylist()
+                    }
+                )
+                if (track.isRemoteStream && onCacheOffline != null) {
+                    DropdownMenuItem(
+                        text = { Text(if (isCachedOffline) "重新离线缓存" else "离线缓存", color = VinylColors.Ink) },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.CloudDownload, contentDescription = null, tint = VinylColors.LosslessEmerald)
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onCacheOffline()
+                        }
+                    )
+                }
+                if (extraMenuActionLabel != null && onExtraMenuAction != null) {
+                    DropdownMenuItem(
+                        text = { Text(extraMenuActionLabel, color = VinylColors.ErrorCrimson) },
+                        onClick = {
+                            menuExpanded = false
+                            onExtraMenuAction()
+                        }
+                    )
+                }
+            }
+        }
     }
 }
 
+/**
+ * Plan A enhanced MiniPlayerBar with full Previous / Play-Pause / Next controls,
+ * thin rose-lavender progress indicator, and horizontal swipe-skip + upward swipe-expand gestures.
+ */
 @Composable
 fun MiniPlayerBar(
     track: Track,
@@ -548,7 +535,7 @@ fun MiniPlayerBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             CoverArtwork(
@@ -558,7 +545,7 @@ fun MiniPlayerBar(
                 cornerRadius = 14.dp
             )
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -577,23 +564,63 @@ fun MiniPlayerBar(
                 )
             }
 
-            IconButton(modifier = Modifier.background(VinylColors.Background, CircleShape), onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onTogglePlayPause()
-            }) {
-                if (isBuffering) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(34.dp),
-                        strokeWidth = 2.dp,
-                        color = VinylColors.Accent
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                IconButton(
+                    modifier = Modifier.size(36.dp),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSkipPrevious()
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipPrevious,
+                        contentDescription = "上一首",
+                        tint = VinylColors.Ink,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-                Icon(
-                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (isPlaying) "暂停" else "播放",
-                    tint = VinylColors.Ink,
-                    modifier = Modifier.size(26.dp)
-                )
+
+                IconButton(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(VinylColors.Background, CircleShape),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onTogglePlayPause()
+                    }
+                ) {
+                    if (isBuffering) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(34.dp),
+                            strokeWidth = 2.dp,
+                            color = VinylColors.Accent
+                        )
+                    }
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlaying) "暂停" else "播放",
+                        tint = VinylColors.Ink,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+
+                IconButton(
+                    modifier = Modifier.size(36.dp),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSkipNext()
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipNext,
+                        contentDescription = "下一首",
+                        tint = VinylColors.Ink,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
         }
         Canvas(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(2.dp)) {
