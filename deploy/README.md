@@ -82,5 +82,6 @@ powershell -ExecutionPolicy Bypass -File .\pc-windows-oneclick.ps1 -MusicFolder 
 3. **防火墙收口与最小权限账号**：
    - 切到 HTTPS 后，在云厂商安全组放行 `80 / 443 / 7000`，**关闭公网 `4533` 与 `4534`**，所有音乐流与反馈统一走 `443` 加密传输；
    - 在 Navidrome 后台为亲友创建**普通非管理员账号**（严禁把管理员账号密码写进 APK）。
-   - App 填入 `https://music.你的域名.com` 后，「设置 → 反馈与建议」会自动推导 `https://music.你的域名.com/api/feedback` 无需手动填写。
-   - 管理员可随时打开脚本输出的 `https://music.你的域名.com/admin/feedback?token=你的管理Token` 查看或导出全部 Bug 与缺歌清单。
+   - App 内置固定门户地址（默认 `https://music.lumastar.top`），自动对接 `/api/feedback`（反馈）、`/api/client-config`（动态曲库地址）、`/api/register`（邀请码自助注册）与 `/api/app/latest`（版本更新推送）。
+   - 管理员可随时打开脚本输出的 `https://music.你的域名.com/admin/feedback?token=你的管理Token` 查看、标为已处理、删除或清空反馈，并在页面底部直接发布新版本更新配置（推荐配合 Cloudflare R2 托管签名 APK）。
+   - 如使用 Cloudflare Tunnel，仅需将 `/api/feedback*`、`/api/client-config`、`/api/register`、`/api/app/*`、`/downloads/*`、`/admin/*` 转发至 `http://127.0.0.1:4534` 并在 `/etc/systemd/system/starchord-feedback.service` 中配置 `LIBRARY_BASE_URL`、`NAVIDROME_ADMIN_USER`、`NAVIDROME_ADMIN_PASS` 与 `INVITE_CODE`。

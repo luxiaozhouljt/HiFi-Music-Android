@@ -41,12 +41,17 @@ android {
         applicationId = "com.starchord.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "4.6.1"
+        versionCode = 20
+        versionName = "4.7.0"
+
+        val portalBaseUrl = (project.findProperty("starchord.portalBaseUrl") as? String
+            ?: System.getenv("STARCHORD_PORTAL_BASE_URL")
+            ?: "https://music.lumastar.top").trim().trimEnd('/').replace("\"", "\\\"")
+        buildConfigField("String", "PORTAL_BASE_URL", "\"$portalBaseUrl\"")
 
         val fixedFeedbackUrl = (project.findProperty("starchord.defaultFeedbackUrl") as? String
             ?: System.getenv("STARCHORD_DEFAULT_FEEDBACK_URL")
-            ?: "https://music.lumastar.top/api/feedback").replace("\"", "\\\"")
+            ?: "$portalBaseUrl/api/feedback").replace("\"", "\\\"")
         buildConfigField("String", "DEFAULT_FEEDBACK_URL", "\"$fixedFeedbackUrl\"")
 
         vectorDrawables {

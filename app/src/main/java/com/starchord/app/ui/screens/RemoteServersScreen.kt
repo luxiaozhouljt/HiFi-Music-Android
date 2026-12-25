@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,8 +30,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.NetworkCheck
@@ -41,24 +42,32 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -67,15 +76,31 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.starchord.app.core.model.RemoteServerConfig
 import com.starchord.app.core.model.RemoteServerType
+import com.starchord.app.core.portal.CloudPortalConfig
+import com.starchord.app.core.portal.PortalProtocol
 import com.starchord.app.data.ServerConnectionTestResult
 import com.starchord.app.ui.theme.VinylColors
 import com.starchord.app.viewmodel.MusicUiState
 import java.util.UUID
 
+private enum class CloudAuthTab(val label: String) {
+    LOGIN("登录账号"),
+    REGISTER("注册新账号")
+}
+
 @Composable
 fun RemoteServersScreen(
     uiState: MusicUiState,
     onBack: () -> Unit,
+    onRefreshCloudConfig: () -> Unit,
+    onLoginBuiltInCloud: (username: String, password: String, onResult: (Boolean, String) -> Unit) -> Unit,
+    onRegisterBuiltInCloud: (
+        username: String,
+        password: String,
+        confirmPassword: String,
+        inviteCode: String,
+        onResult: (Boolean, String) -> Unit
+    ) -> Unit,
     onSaveServer: (RemoteServerConfig, Boolean) -> Unit,
     onDeleteServer: (String) -> Unit,
     onSyncServer: (String) -> Unit,
@@ -83,6 +108,13 @@ fun RemoteServersScreen(
 ) {
     var editingServer by remember { mutableStateOf<RemoteServerConfig?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var cloudSheetTab by remember { mutableStateOf<CloudAuthTab?>(null) }
+
+    LaunchedEffect(Unit) {
+        onRefreshCloudConfig()
+    }
+
+    val hasManagedCloud = uiState.managedCloudServer != null
 
     Column(
         modifier = Modifier
@@ -119,41 +151,54 @@ fun RemoteServersScreen(
                 onClick = { showAddDialog = true },
                 modifier = Modifier.background(VinylColors.Panel, CircleShape)
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = "添加服务器", tint = VinylColors.Accent)
+                Icon(Icons.Rounded.Add, contentDescription = "添加自定义服务器", tint = VinylColors.Accent)
             }
         }
 
-        if (uiState.remoteServers.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Rounded.Dns, contentDescription = null, tint = VinylColors.DimText, modifier = Modifier.size(40.dp))
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text("尚未添加远程服务器", style = MaterialTheme.typography.titleMedium, color = VinylColors.SecondaryInk)
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Button(
-                        onClick = { showAddDialog = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = VinylColors.Accent, contentColor = VinylColors.OnAccent),
-                        shape = RoundedCornerShape(999.dp)
-                    ) {
-                        Text("添加服务器", fontWeight = FontWeight.Bold)
-                    }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (!hasManagedCloud) {
+                item(key = "builtin_cloud_card") {
+                    BuiltInCloudConnectCard(
+                        config = uiState.cloudPortalConfig,
+                        onLoginClick = { cloudSheetTab = CloudAuthTab.LOGIN },
+                        onRegisterClick = { cloudSheetTab = CloudAuthTab.REGISTER }
+                    )
                 }
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().navigationBarsPadding(),
-                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+
+            if (uiState.remoteServers.isEmpty()) {
+                item(key = "manual_add_hint") {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        TextButton(onClick = { showAddDialog = true }) {
+                            Text(
+                                "手动添加自定义服务器（Navidrome / WebDAV）",
+                                color = VinylColors.SecondaryInk,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+                }
+            } else {
                 items(items = uiState.remoteServers, key = { it.id }) { srv ->
                     val status = uiState.serverStatuses[srv.id]
                     val isSyncing = srv.id in uiState.syncingServerIds
                     val trackCount = uiState.remoteTracks.count { it.remoteServerId == srv.id }
+                    val isManaged = srv.isManagedCloud || srv.id == PortalProtocol.BUILTIN_CLOUD_SERVER_ID
 
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = VinylColors.Panel,
-                        border = BorderStroke(0.8.dp, VinylColors.HairlineBorder),
+                        border = BorderStroke(
+                            0.8.dp,
+                            if (isManaged) VinylColors.Accent.copy(alpha = 0.35f) else VinylColors.HairlineBorder
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -183,14 +228,22 @@ fun RemoteServersScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    text = if (srv.type == RemoteServerType.NAVIDROME_SUBSONIC) "Navidrome" else "WebDAV",
+                                    text = when {
+                                        isManaged -> "内置云曲库"
+                                        srv.type == RemoteServerType.NAVIDROME_SUBSONIC -> "Navidrome"
+                                        else -> "WebDAV"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = VinylColors.Accent
                                 )
                             }
 
                             Text(
-                                text = srv.baseUrl + if (srv.type == RemoteServerType.WEBDAV) srv.rootPath else "",
+                                text = if (isManaged) {
+                                    "账号：${srv.username.ifBlank { "未登录" }} · 地址自动同步"
+                                } else {
+                                    srv.baseUrl + if (srv.type == RemoteServerType.WEBDAV) srv.rootPath else ""
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = VinylColors.SecondaryInk,
                                 maxLines = 1,
@@ -235,11 +288,20 @@ fun RemoteServersScreen(
 
                                 Spacer(modifier = Modifier.weight(1f))
 
-                                IconButton(onClick = { editingServer = srv }, modifier = Modifier.size(34.dp)) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = "编辑", tint = VinylColors.SecondaryInk, modifier = Modifier.size(18.dp))
+                                if (isManaged) {
+                                    TextButton(
+                                        onClick = { cloudSheetTab = CloudAuthTab.LOGIN },
+                                        contentPadding = PaddingValues(horizontal = 8.dp)
+                                    ) {
+                                        Text("切换账号", color = VinylColors.SecondaryInk, style = MaterialTheme.typography.labelMedium)
+                                    }
+                                } else {
+                                    IconButton(onClick = { editingServer = srv }, modifier = Modifier.size(34.dp)) {
+                                        Icon(Icons.Rounded.Edit, contentDescription = "编辑", tint = VinylColors.SecondaryInk, modifier = Modifier.size(18.dp))
+                                    }
                                 }
                                 IconButton(onClick = { onDeleteServer(srv.id) }, modifier = Modifier.size(34.dp)) {
-                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除", tint = VinylColors.DimText, modifier = Modifier.size(19.dp))
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "移除", tint = VinylColors.DimText, modifier = Modifier.size(19.dp))
                                 }
                             }
                         }
@@ -247,6 +309,28 @@ fun RemoteServersScreen(
                 }
             }
         }
+    }
+
+    cloudSheetTab?.let { initialTab ->
+        CloudAccountSheet(
+            initialTab = initialTab,
+            config = uiState.cloudPortalConfig,
+            initialUsername = uiState.managedCloudServer?.username.orEmpty(),
+            isSubmitting = uiState.isAuthenticatingCloud,
+            onDismiss = { cloudSheetTab = null },
+            onLogin = { user, pass, onDone ->
+                onLoginBuiltInCloud(user, pass) { ok, msg ->
+                    if (ok) cloudSheetTab = null
+                    onDone(ok, msg)
+                }
+            },
+            onRegister = { user, pass, confirm, invite, onDone ->
+                onRegisterBuiltInCloud(user, pass, confirm, invite) { ok, msg ->
+                    if (ok) cloudSheetTab = null
+                    onDone(ok, msg)
+                }
+            }
+        )
     }
 
     if (showAddDialog) {
@@ -454,4 +538,295 @@ private fun AddEditServerDialog(
             }
         }
     )
+}
+
+@Composable
+private fun BuiltInCloudConnectCard(
+    config: CloudPortalConfig,
+    onLoginClick: () -> Unit,
+    onRegisterClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = VinylColors.Panel,
+        border = BorderStroke(1.dp, VinylColors.Accent.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(VinylColors.AccentContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudQueue,
+                        contentDescription = null,
+                        tint = VinylColors.Accent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = config.libraryName,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = VinylColors.Ink
+                    )
+                    Text(
+                        text = "内置曲库地址，登录或注册账号即可自动同步",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VinylColors.SecondaryInk
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = onLoginClick,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = VinylColors.Accent,
+                        contentColor = VinylColors.OnAccent
+                    ),
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                ) {
+                    Text("登录账号", fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = onRegisterClick,
+                    border = BorderStroke(1.dp, VinylColors.HairlineBorder),
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                ) {
+                    Text("注册账号", color = VinylColors.Ink, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CloudAccountSheet(
+    initialTab: CloudAuthTab,
+    config: CloudPortalConfig,
+    initialUsername: String,
+    isSubmitting: Boolean,
+    onDismiss: () -> Unit,
+    onLogin: (username: String, password: String, onDone: (Boolean, String) -> Unit) -> Unit,
+    onRegister: (
+        username: String,
+        password: String,
+        confirmPassword: String,
+        inviteCode: String,
+        onDone: (Boolean, String) -> Unit
+    ) -> Unit
+) {
+    var tab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
+    var username by rememberSaveable(initialUsername) { mutableStateOf(initialUsername) }
+    var password by rememberSaveable { mutableStateOf("") }
+    var confirmPassword by rememberSaveable { mutableStateOf("") }
+    var inviteCode by rememberSaveable { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val canSubmit = !isSubmitting && when (tab) {
+        CloudAuthTab.LOGIN -> username.isNotBlank() && password.isNotEmpty()
+        CloudAuthTab.REGISTER -> username.isNotBlank() && password.length >= 6 &&
+            confirmPassword.isNotEmpty() && (!config.inviteCodeRequired || inviteCode.isNotBlank())
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = VinylColors.Panel
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 22.dp, end = 22.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = config.libraryName,
+                fontFamily = FontFamily.Serif,
+                style = MaterialTheme.typography.titleLarge,
+                color = VinylColors.Ink
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .background(VinylColors.ElevatedCard)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                CloudAuthTab.entries.forEach { item ->
+                    val selected = item == tab
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(CircleShape)
+                            .background(if (selected) VinylColors.Accent else Color.Transparent)
+                            .clickable(role = Role.Tab) {
+                                tab = item
+                                errorMessage = null
+                            }
+                            .padding(vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = item.label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (selected) VinylColors.OnAccent else VinylColors.SecondaryInk
+                        )
+                    }
+                }
+            }
+
+            if (tab == CloudAuthTab.REGISTER && config.hasLibraryEndpoint && !config.registrationEnabled) {
+                Text(
+                    text = "当前暂未开放自助注册，请联系服主获取账号后直接登录。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VinylColors.SecondaryInk
+                )
+            }
+
+            OutlinedTextField(
+                value = username,
+                onValueChange = {
+                    username = it
+                    errorMessage = null
+                },
+                label = { Text("用户名") },
+                placeholder = { Text(if (tab == CloudAuthTab.REGISTER) "3–32 位字母、数字或下划线" else "输入账号") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                value = password,
+                onValueChange = {
+                    password = it
+                    errorMessage = null
+                },
+                label = { Text("密码") },
+                placeholder = { Text(if (tab == CloudAuthTab.REGISTER) "至少 6 位" else "输入密码") },
+                singleLine = true,
+                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { showPassword = !showPassword }) {
+                        Icon(
+                            if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = null,
+                            tint = VinylColors.SecondaryInk
+                        )
+                    }
+                },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (tab == CloudAuthTab.REGISTER) {
+                OutlinedTextField(
+                    value = confirmPassword,
+                    onValueChange = {
+                        confirmPassword = it
+                        errorMessage = null
+                    },
+                    label = { Text("确认密码") },
+                    singleLine = true,
+                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (config.inviteCodeRequired) {
+                    OutlinedTextField(
+                        value = inviteCode,
+                        onValueChange = {
+                            inviteCode = it
+                            errorMessage = null
+                        },
+                        label = { Text("邀请码") },
+                        placeholder = { Text("向服主获取邀请码") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            errorMessage?.let { msg ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ErrorOutline,
+                        contentDescription = null,
+                        tint = VinylColors.Rose,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VinylColors.Rose
+                    )
+                }
+            }
+
+            Button(
+                onClick = {
+                    errorMessage = null
+                    when (tab) {
+                        CloudAuthTab.LOGIN -> onLogin(username, password) { ok, msg ->
+                            if (!ok) errorMessage = msg
+                        }
+                        CloudAuthTab.REGISTER -> onRegister(username, password, confirmPassword, inviteCode) { ok, msg ->
+                            if (!ok) errorMessage = msg
+                        }
+                    }
+                },
+                enabled = canSubmit,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VinylColors.Accent,
+                    contentColor = VinylColors.OnAccent
+                ),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                if (isSubmitting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = VinylColors.OnAccent
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (tab == CloudAuthTab.LOGIN) "登录中…" else "注册中…")
+                } else {
+                    Text(
+                        if (tab == CloudAuthTab.LOGIN) "登录并同步曲库" else "注册并登录",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
 }

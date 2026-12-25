@@ -8,6 +8,7 @@ import com.starchord.app.core.model.PlaybackMode
 import com.starchord.app.core.model.RemoteServerConfig
 import com.starchord.app.core.model.Track
 import com.starchord.app.core.model.UserPlaylist
+import com.starchord.app.core.portal.CloudPortalConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -42,7 +43,10 @@ data class PersistedAppState(
     val stereoBalance: Float = 0f,
     val localMinDurationMs: Long = 15_000L,
     val excludedFolders: Set<String> = emptySet(),
-    val feedbackEndpointUrl: String = ""
+    val feedbackEndpointUrl: String = "",
+    val cloudPortalConfig: CloudPortalConfig = CloudPortalConfig(),
+    val skippedUpdateVersionCode: Int = 0,
+    val lastUpdateCheckMs: Long = 0L
 )
 
 @Serializable

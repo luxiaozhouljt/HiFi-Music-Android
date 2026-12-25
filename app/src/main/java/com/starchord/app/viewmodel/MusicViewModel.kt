@@ -16,6 +16,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.starchord.app.BuildConfig
 import com.starchord.app.VinylApplication
 import com.starchord.app.core.library.LatestTaskRunner
 import com.starchord.app.core.library.RequestSequenceGuard
@@ -34,6 +35,9 @@ import com.starchord.app.core.model.Track
 import com.starchord.app.core.model.TrackSourceType
 import com.starchord.app.core.model.UserPlaylist
 import com.starchord.app.core.playlist.PlaylistParser
+import com.starchord.app.core.portal.AppReleaseInfo
+import com.starchord.app.core.portal.CloudPortalConfig
+import com.starchord.app.core.portal.PortalProtocol
 import com.starchord.app.core.queue.PlaybackQueueEngine
 import com.starchord.app.core.text.MojibakeRepair
 import com.starchord.app.data.FeedbackCategory
@@ -42,6 +46,7 @@ import com.starchord.app.data.FeedbackSubmitResult
 import com.starchord.app.data.LocalMusicScanner
 import com.starchord.app.data.NetworkQualityDetector
 import com.starchord.app.data.PersistedAppState
+import com.starchord.app.data.PortalClient
 import com.starchord.app.data.RemoteAuthRegistry
 import com.starchord.app.data.RemoteLibraryClient
 import com.starchord.app.data.ServerConnectionTestResult
@@ -96,6 +101,20 @@ data class PlaybackProgressState(
     val networkBytesPerSec: Long = 0L
 )
 
+data class AppUpdateUiState(
+    val isChecking: Boolean = false,
+    val availableRelease: AppReleaseInfo? = null,
+    val showPrompt: Boolean = false,
+    val isDownloading: Boolean = false,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val readyApkPath: String? = null,
+    val errorMessage: String? = null
+) {
+    val progressFraction: Float?
+        get() = if (totalBytes > 0L) (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else null
+}
+
 data class MusicUiState(
     val localTracks: List<Track> = emptyList(),
     val remoteTracks: List<Track> = emptyList(),
@@ -149,10 +168,16 @@ data class MusicUiState(
     val isClearingCache: Boolean = false,
     val feedbackEndpointUrl: String = "",
     val isSubmittingFeedback: Boolean = false,
+    val cloudPortalConfig: CloudPortalConfig = CloudPortalConfig(),
+    val isLoadingCloudConfig: Boolean = false,
+    val isAuthenticatingCloud: Boolean = false,
+    val appUpdate: AppUpdateUiState = AppUpdateUiState(),
 
     val bannerMessage: String? = null
 ) {
     val currentTrack: Track? get() = queueState.currentTrack
+    val managedCloudServer: RemoteServerConfig?
+        get() = remoteServers.firstOrNull { it.isManagedCloud || it.id == PortalProtocol.BUILTIN_CLOUD_SERVER_ID }
     private val currentServer: RemoteServerConfig?
         get() = remoteServers.firstOrNull { it.id == currentTrack?.remoteServerId }
     val usingOriginalOnce: Boolean
@@ -180,6 +205,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var lyricJob: Job? = null
     private var progressJob: Job? = null
     private var eqSaveJob: Job? = null
+    private var updateDownloadJob: Job? = null
     private var dailyPickDaySeed: Long = 0L
     private var dailyBatchOffset: Int = 0
     private var dailyPickKeys: List<String> = emptyList()
@@ -477,6 +503,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     offlineCacheQuality = saved.offlineCacheQuality,
                     offlineCacheLimit = saved.offlineCacheLimit,
                     feedbackEndpointUrl = saved.feedbackEndpointUrl,
+                    cloudPortalConfig = saved.cloudPortalConfig,
                     stereoBalance = saved.stereoBalance.coerceIn(-1f, 1f),
                     isOnWifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
                 )
@@ -488,7 +515,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             connectMediaController(
                 initialQueue = initialQueue,
                 restorePositionMs = initialPos,
-                restoreSpeed = saved.playbackSpeed.coerceIn(0.5f, 2.0f)
+                restoreSpeed = saved.playbackSpeed.coerceAtLeast(0.5f).coerceAtMost(2.0f)
             )
 
             if (LocalMusicScanner.hasAudioPermission(app)) {
@@ -499,6 +526,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     val res = RemoteLibraryClient.testConnection(srv)
                     _uiState.update { st -> st.copy(serverStatuses = st.serverStatuses + (srv.id to res)) }
                 }
+            }
+
+            // Refresh dynamic cloud library address & registration flags in background
+            refreshCloudPortalConfig(silent = true)
+
+            // Silent app update check with 12-hour cooldown
+            if (PortalProtocol.shouldRunAutoUpdateCheck(saved.lastUpdateCheckMs, System.currentTimeMillis())) {
+                checkForAppUpdate(manual = false)
             }
         }
     }
@@ -1639,6 +1674,334 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // ==================== Built-in Cloud Library & Self-Registration ====================
+
+    fun refreshCloudPortalConfig(silent: Boolean = true) {
+        if (_uiState.value.isLoadingCloudConfig) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingCloudConfig = true) }
+            try {
+                val fetched = PortalClient.fetchClientConfig()
+                val cfg = fetched.config
+                if (fetched.ok && cfg != null) {
+                    val (updatedServers, migrated) = PortalProtocol.applyManagedCloudUrl(
+                        servers = _uiState.value.remoteServers,
+                        config = cfg
+                    )
+                    if (migrated) {
+                        RemoteAuthRegistry.updateServers(updatedServers)
+                        mutateAndSaveLightState {
+                            it.copy(cloudPortalConfig = cfg, remoteServers = updatedServers)
+                        }
+                        _uiState.update {
+                            it.copy(cloudPortalConfig = cfg, remoteServers = updatedServers)
+                        }
+                        val managedId = updatedServers.firstOrNull {
+                            it.enabled && (it.isManagedCloud || it.id == PortalProtocol.BUILTIN_CLOUD_SERVER_ID)
+                        }?.id
+                        if (managedId != null) {
+                            syncRemoteServer(managedId)
+                        }
+                    } else {
+                        mutateAndSaveLightState { it.copy(cloudPortalConfig = cfg) }
+                        _uiState.update { it.copy(cloudPortalConfig = cfg) }
+                    }
+                } else if (!silent && fetched.message.isNotBlank()) {
+                    _uiState.update { it.copy(bannerMessage = fetched.message) }
+                }
+            } finally {
+                _uiState.update { it.copy(isLoadingCloudConfig = false) }
+            }
+        }
+    }
+
+    fun loginBuiltInCloud(
+        rawUsername: String,
+        password: String,
+        onResult: (ok: Boolean, message: String) -> Unit
+    ) {
+        val username = rawUsername.trim()
+        if (username.isEmpty() || password.isEmpty()) {
+            onResult(false, "请输入用户名和密码")
+            return
+        }
+        if (_uiState.value.isAuthenticatingCloud) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAuthenticatingCloud = true) }
+            try {
+                var cfg = _uiState.value.cloudPortalConfig
+                if (!cfg.hasLibraryEndpoint) {
+                    val fetched = PortalClient.fetchClientConfig()
+                    if (fetched.ok && fetched.config != null) {
+                        cfg = fetched.config
+                        mutateAndSaveLightState { it.copy(cloudPortalConfig = cfg) }
+                        _uiState.update { it.copy(cloudPortalConfig = cfg) }
+                    }
+                }
+                if (!cfg.hasLibraryEndpoint) {
+                    onResult(false, "服务端暂未下发云曲库地址，请联系服主配置 LIBRARY_BASE_URL 或手动添加服务器")
+                    return@launch
+                }
+
+                val existing = _uiState.value.managedCloudServer
+                val candidate = (existing ?: RemoteServerConfig(
+                    id = PortalProtocol.BUILTIN_CLOUD_SERVER_ID,
+                    name = cfg.libraryName,
+                    type = RemoteServerType.NAVIDROME_SUBSONIC,
+                    baseUrl = cfg.libraryBaseUrl,
+                    isManagedCloud = true
+                )).copy(
+                    id = existing?.id ?: PortalProtocol.BUILTIN_CLOUD_SERVER_ID,
+                    name = cfg.libraryName,
+                    type = RemoteServerType.NAVIDROME_SUBSONIC,
+                    baseUrl = cfg.libraryBaseUrl,
+                    username = username,
+                    password = password,
+                    enabled = true,
+                    isManagedCloud = true
+                )
+
+                val test = RemoteLibraryClient.testConnection(candidate)
+                if (!test.ok) {
+                    onResult(false, test.detail)
+                    return@launch
+                }
+
+                _uiState.update { it.copy(serverStatuses = it.serverStatuses + (candidate.id to test)) }
+                saveRemoteServer(candidate, autoSync = true)
+                onResult(true, "登录成功，正在同步曲库")
+            } finally {
+                _uiState.update { it.copy(isAuthenticatingCloud = false) }
+            }
+        }
+    }
+
+    fun registerBuiltInCloud(
+        rawUsername: String,
+        password: String,
+        confirmPassword: String,
+        rawInviteCode: String,
+        onResult: (ok: Boolean, message: String) -> Unit
+    ) {
+        val currentCfg = _uiState.value.cloudPortalConfig
+        val validationError = PortalProtocol.validateRegistrationInput(
+            username = rawUsername,
+            password = password,
+            confirmPassword = confirmPassword,
+            inviteCode = rawInviteCode,
+            inviteCodeRequired = currentCfg.inviteCodeRequired
+        )
+        if (validationError != null) {
+            onResult(false, validationError)
+            return
+        }
+        if (_uiState.value.isAuthenticatingCloud) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAuthenticatingCloud = true) }
+            try {
+                val reg = PortalClient.registerAccount(
+                    username = rawUsername.trim(),
+                    password = password,
+                    inviteCode = rawInviteCode.trim()
+                )
+                if (!reg.ok) {
+                    onResult(false, reg.message)
+                    return@launch
+                }
+
+                var libUrl = reg.libraryBaseUrl.ifBlank { _uiState.value.cloudPortalConfig.libraryBaseUrl }
+                var libName = reg.libraryName.ifBlank { _uiState.value.cloudPortalConfig.libraryName }
+                if (libUrl.isBlank()) {
+                    val fetched = PortalClient.fetchClientConfig()
+                    if (fetched.ok && fetched.config != null) {
+                        val nextCfg = fetched.config
+                        mutateAndSaveLightState { it.copy(cloudPortalConfig = nextCfg) }
+                        _uiState.update { it.copy(cloudPortalConfig = nextCfg) }
+                        libUrl = nextCfg.libraryBaseUrl
+                        libName = nextCfg.libraryName
+                    }
+                } else {
+                    val nextCfg = _uiState.value.cloudPortalConfig.copy(
+                        libraryBaseUrl = libUrl,
+                        libraryName = libName
+                    )
+                    mutateAndSaveLightState { it.copy(cloudPortalConfig = nextCfg) }
+                    _uiState.update { it.copy(cloudPortalConfig = nextCfg) }
+                }
+
+                if (libUrl.isBlank()) {
+                    onResult(true, "账号注册成功，但服务端尚未配置曲库地址")
+                    return@launch
+                }
+
+                val existing = _uiState.value.managedCloudServer
+                val server = (existing ?: RemoteServerConfig(
+                    id = PortalProtocol.BUILTIN_CLOUD_SERVER_ID,
+                    name = libName,
+                    type = RemoteServerType.NAVIDROME_SUBSONIC,
+                    baseUrl = libUrl,
+                    isManagedCloud = true
+                )).copy(
+                    id = existing?.id ?: PortalProtocol.BUILTIN_CLOUD_SERVER_ID,
+                    name = libName,
+                    type = RemoteServerType.NAVIDROME_SUBSONIC,
+                    baseUrl = libUrl,
+                    username = reg.username,
+                    password = password,
+                    enabled = true,
+                    isManagedCloud = true
+                )
+                saveRemoteServer(server, autoSync = true)
+                onResult(true, reg.message)
+            } finally {
+                _uiState.update { it.copy(isAuthenticatingCloud = false) }
+            }
+        }
+    }
+
+    // ==================== In-App Update Push & Verified Self-Upgrade ====================
+
+    fun checkForAppUpdate(manual: Boolean) {
+        if (_uiState.value.appUpdate.isChecking) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(appUpdate = it.appUpdate.copy(isChecking = true, errorMessage = null)) }
+            try {
+                val res = PortalClient.checkLatestRelease()
+                val now = System.currentTimeMillis()
+                if (!res.ok) {
+                    if (manual) {
+                        _uiState.update { it.copy(bannerMessage = res.message) }
+                    }
+                    return@launch
+                }
+                mutateAndSaveLightState { it.copy(lastUpdateCheckMs = now) }
+                val release = res.release
+                val hasUpdate = PortalProtocol.isUpdateAvailable(release, BuildConfig.VERSION_CODE)
+                if (!hasUpdate) {
+                    _uiState.update {
+                        it.copy(
+                            appUpdate = it.appUpdate.copy(availableRelease = null, showPrompt = false),
+                            bannerMessage = if (manual) "当前已是最新版本（v${BuildConfig.VERSION_NAME}）" else it.bannerMessage
+                        )
+                    }
+                    return@launch
+                }
+
+                val shouldShow = PortalProtocol.shouldPromptUpdate(
+                    release = release,
+                    currentVersionCode = BuildConfig.VERSION_CODE,
+                    skippedVersionCode = persistedCache.skippedUpdateVersionCode,
+                    manualCheck = manual
+                )
+                _uiState.update {
+                    it.copy(
+                        appUpdate = it.appUpdate.copy(
+                            availableRelease = release,
+                            showPrompt = shouldShow || it.appUpdate.showPrompt,
+                            errorMessage = null
+                        )
+                    )
+                }
+            } finally {
+                _uiState.update { it.copy(appUpdate = it.appUpdate.copy(isChecking = false)) }
+            }
+        }
+    }
+
+    fun openUpdatePrompt() {
+        val rel = _uiState.value.appUpdate.availableRelease
+        if (rel != null) {
+            _uiState.update { it.copy(appUpdate = it.appUpdate.copy(showPrompt = true, errorMessage = null)) }
+        } else {
+            checkForAppUpdate(manual = true)
+        }
+    }
+
+    fun dismissUpdatePrompt() {
+        if (_uiState.value.appUpdate.isDownloading) return
+        _uiState.update { it.copy(appUpdate = it.appUpdate.copy(showPrompt = false, errorMessage = null)) }
+    }
+
+    fun skipAvailableUpdate() {
+        val rel = _uiState.value.appUpdate.availableRelease ?: return
+        if (rel.forceUpdate) return
+        viewModelScope.launch {
+            mutateAndSaveLightState { it.copy(skippedUpdateVersionCode = rel.versionCode) }
+            _uiState.update { it.copy(appUpdate = it.appUpdate.copy(showPrompt = false, errorMessage = null)) }
+        }
+    }
+
+    fun startUpdateDownload() {
+        val release = _uiState.value.appUpdate.availableRelease ?: return
+        if (_uiState.value.appUpdate.isDownloading) return
+        updateDownloadJob?.cancel()
+        updateDownloadJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    appUpdate = it.appUpdate.copy(
+                        isDownloading = true,
+                        downloadedBytes = 0L,
+                        totalBytes = 0L,
+                        readyApkPath = null,
+                        errorMessage = null
+                    )
+                )
+            }
+            try {
+                val result = PortalClient.downloadAndVerifyApk(
+                    context = app,
+                    release = release,
+                    onProgress = { downloaded, total ->
+                        _uiState.update {
+                            it.copy(
+                                appUpdate = it.appUpdate.copy(
+                                    downloadedBytes = downloaded,
+                                    totalBytes = total
+                                )
+                            )
+                        }
+                    }
+                )
+                if (result.ok && result.apkFile != null) {
+                    _uiState.update {
+                        it.copy(
+                            appUpdate = it.appUpdate.copy(
+                                isDownloading = false,
+                                readyApkPath = result.apkFile.absolutePath,
+                                errorMessage = null
+                            )
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            appUpdate = it.appUpdate.copy(
+                                isDownloading = false,
+                                errorMessage = result.message.ifBlank { "下载失败，请稍后重试" }
+                            )
+                        )
+                    }
+                }
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                _uiState.update {
+                    it.copy(
+                        appUpdate = it.appUpdate.copy(
+                            isDownloading = false,
+                            downloadedBytes = 0L,
+                            totalBytes = 0L
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+    }
+
     // ==================== Internal Helpers ====================
 
     private fun repairTrackMetadata(track: Track): Track {
@@ -2131,6 +2494,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         progressJob?.cancel()
         scanJob?.cancel()
         lyricJob?.cancel()
+        updateDownloadJob?.cancel()
         mediaController?.removeListener(controllerListener)
         mediaController?.release()
         mediaController = null

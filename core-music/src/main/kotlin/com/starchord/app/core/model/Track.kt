@@ -48,7 +48,9 @@ data class RemoteServerConfig(
     val enabled: Boolean = true,
     // Keep v4.1 server settings readable. A null override follows the two network preferences.
     val wifiPolicy: CellularBitratePolicy = if (wifiRawLossless) CellularBitratePolicy.RAW_LOSSLESS else cellularPolicy,
-    val playbackOverride: CellularBitratePolicy? = null
+    val playbackOverride: CellularBitratePolicy? = null,
+    // Managed built-in cloud server automatically follows dynamic libraryBaseUrl from the portal.
+    val isManagedCloud: Boolean = false
 ) {
     fun streamPolicy(isOnWifi: Boolean): CellularBitratePolicy =
         playbackOverride ?: if (isOnWifi) wifiPolicy else cellularPolicy

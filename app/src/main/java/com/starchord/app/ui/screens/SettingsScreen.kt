@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Feedback
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.SystemUpdateAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -84,6 +85,7 @@ fun SettingsScreen(
         includeDeviceContext: Boolean,
         onResult: (FeedbackSubmitResult) -> Unit
     ) -> Unit,
+    onCheckUpdate: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
     var showLocalScan by rememberSaveable { mutableStateOf(false) }
@@ -121,6 +123,17 @@ fun SettingsScreen(
                 title = "反馈与建议",
                 value = "Bug / 缺歌",
                 onClick = { showFeedback = true }
+            )
+            val updateValue = when {
+                uiState.appUpdate.isChecking -> "检查中…"
+                uiState.appUpdate.availableRelease != null -> "发现 v${uiState.appUpdate.availableRelease.versionName}"
+                else -> "v${BuildConfig.VERSION_NAME}"
+            }
+            SettingsMenuRow(
+                icon = Icons.Outlined.SystemUpdateAlt,
+                title = "检查更新",
+                value = updateValue,
+                onClick = onCheckUpdate
             )
             SettingsMenuRow(
                 icon = Icons.Outlined.Album,

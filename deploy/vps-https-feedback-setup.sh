@@ -82,6 +82,12 @@ Environment=ADMIN_TOKEN=${ADMIN_TOKEN}
 Environment=WEBHOOK_URL=${WEBHOOK_URL}
 Environment=RATE_LIMIT_MAX=5
 Environment=RATE_LIMIT_WINDOW=600
+Environment=LIBRARY_BASE_URL=
+Environment=LIBRARY_NAME=星弦云曲库
+Environment=NAVIDROME_INTERNAL_URL=http://${NAVIDROME_UPSTREAM}
+Environment=NAVIDROME_ADMIN_USER=
+Environment=NAVIDROME_ADMIN_PASS=
+Environment=INVITE_CODE=
 Restart=on-failure
 RestartSec=3
 
@@ -129,7 +135,23 @@ ${DOMAIN} {
         reverse_proxy 127.0.0.1:${FEEDBACK_PORT}
     }
 
-    handle /admin/feedback* {
+    handle /api/client-config {
+        reverse_proxy 127.0.0.1:${FEEDBACK_PORT}
+    }
+
+    handle /api/register {
+        reverse_proxy 127.0.0.1:${FEEDBACK_PORT}
+    }
+
+    handle /api/app/* {
+        reverse_proxy 127.0.0.1:${FEEDBACK_PORT}
+    }
+
+    handle /downloads/* {
+        reverse_proxy 127.0.0.1:${FEEDBACK_PORT}
+    }
+
+    handle /admin/* {
         reverse_proxy 127.0.0.1:${FEEDBACK_PORT}
     }
 

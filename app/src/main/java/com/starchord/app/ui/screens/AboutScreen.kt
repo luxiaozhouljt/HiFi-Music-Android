@@ -69,7 +69,12 @@ private val serviceIntegrations = listOf(
 )
 
 @Composable
-fun AboutScreen(onBack: () -> Unit) {
+fun AboutScreen(
+    updateLabel: String? = null,
+    isCheckingUpdate: Boolean = false,
+    onCheckUpdate: () -> Unit = {},
+    onBack: () -> Unit
+) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val openLink: (String) -> Unit = { url ->
@@ -83,7 +88,11 @@ fun AboutScreen(onBack: () -> Unit) {
     SettingsPage(title = "关于星弦", onBack = onBack) {
         item(key = "brand") {
             AboutCard {
-                AppIdentity()
+                AppIdentity(
+                    updateLabel = updateLabel,
+                    isCheckingUpdate = isCheckingUpdate,
+                    onCheckUpdate = onCheckUpdate
+                )
             }
         }
         item(key = "license") {
@@ -133,7 +142,11 @@ private fun AboutCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun AppIdentity() {
+private fun AppIdentity(
+    updateLabel: String?,
+    isCheckingUpdate: Boolean,
+    onCheckUpdate: () -> Unit
+) {
     val context = LocalContext.current
     val icon = remember(context) {
         context.applicationInfo.loadIcon(context.packageManager).toBitmap(192, 192).asImageBitmap()
@@ -165,6 +178,19 @@ private fun AppIdentity() {
                 style = MaterialTheme.typography.bodyMedium,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,
+                color = VinylColors.Accent
+            )
+        }
+        TextButton(
+            onClick = onCheckUpdate,
+            enabled = !isCheckingUpdate
+        ) {
+            Text(
+                text = when {
+                    isCheckingUpdate -> "正在检查更新…"
+                    !updateLabel.isNullOrBlank() -> "发现新版本 $updateLabel"
+                    else -> "检查更新"
+                },
                 color = VinylColors.Accent
             )
         }

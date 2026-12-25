@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -80,6 +81,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.starchord.app.core.model.Track
 import com.starchord.app.data.LocalMusicScanner
+import com.starchord.app.data.PortalClient
 import com.starchord.app.player.PlaybackServiceBridge
 import com.starchord.app.ui.components.MiniPlayerBar
 import com.starchord.app.ui.screens.AboutScreen
@@ -88,6 +90,7 @@ import com.starchord.app.ui.screens.HomeScreen
 import com.starchord.app.ui.screens.LibraryScreen
 import com.starchord.app.ui.screens.LibraryViewTab
 import com.starchord.app.ui.screens.MineScreen
+import com.starchord.app.ui.sheets.AppUpdateDialog
 import com.starchord.app.ui.screens.NowPlayingScreen
 import com.starchord.app.ui.screens.OfflineCacheScreen
 import com.starchord.app.ui.screens.OriginalQualityDialog
@@ -554,19 +557,28 @@ private fun StarChordApp(
                                 }
                             },
                             onSubmitFeedback = viewModel::submitFeedback,
+                            onCheckUpdate = viewModel::openUpdatePrompt,
                             onOpenAbout = { openSubPage(SubPage.ABOUT, returnTo = SubPage.SETTINGS) }
                         )
 
                         SubPage.REMOTE_SERVERS -> RemoteServersScreen(
                             uiState = uiState,
                             onBack = ::navigateBackSubPage,
+                            onRefreshCloudConfig = { viewModel.refreshCloudPortalConfig(silent = true) },
+                            onLoginBuiltInCloud = viewModel::loginBuiltInCloud,
+                            onRegisterBuiltInCloud = viewModel::registerBuiltInCloud,
                             onSaveServer = viewModel::saveRemoteServer,
                             onDeleteServer = viewModel::deleteRemoteServer,
                             onSyncServer = viewModel::syncRemoteServer,
                             onTestServer = viewModel::testRemoteServer
                         )
 
-                        SubPage.ABOUT -> AboutScreen(onBack = ::navigateBackSubPage)
+                        SubPage.ABOUT -> AboutScreen(
+                            updateLabel = uiState.appUpdate.availableRelease?.let { "v${it.versionName}" },
+                            isCheckingUpdate = uiState.appUpdate.isChecking,
+                            onCheckUpdate = viewModel::openUpdatePrompt,
+                            onBack = ::navigateBackSubPage
+                        )
 
                         SubPage.NONE -> Unit
                     }
@@ -768,6 +780,30 @@ private fun StarChordApp(
                 onUnmeteredWifi = uiState.isOnWifi
             )
         }
+    }
+
+    if (uiState.appUpdate.showPrompt && uiState.appUpdate.availableRelease != null) {
+        AppUpdateDialog(
+            updateState = uiState.appUpdate,
+            onDismiss = viewModel::dismissUpdatePrompt,
+            onSkipVersion = viewModel::skipAvailableUpdate,
+            onStartDownload = viewModel::startUpdateDownload,
+            onCancelDownload = viewModel::cancelUpdateDownload,
+            onInstallApk = { apkFile ->
+                if (!PortalClient.canRequestPackageInstalls(context)) {
+                    Toast.makeText(context, "请允许星弦安装应用，授权后返回点击立即安装", Toast.LENGTH_LONG).show()
+                    runCatching {
+                        context.startActivity(PortalClient.buildUnknownSourcesSettingsIntent(context))
+                    }
+                } else {
+                    runCatching {
+                        context.startActivity(PortalClient.buildInstallApkIntent(context, apkFile))
+                    }.onFailure {
+                        Toast.makeText(context, "无法拉起系统安装器", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        )
     }
 }
 
