@@ -17,11 +17,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.starchord.app.BuildConfig
+import com.starchord.app.core.portal.PortalProtocol
 import com.starchord.app.ui.theme.VinylColors
 import com.starchord.app.viewmodel.AppUpdateUiState
 import java.io.File
@@ -34,15 +36,21 @@ fun AppUpdateDialog(
     onSkipVersion: () -> Unit,
     onStartDownload: () -> Unit,
     onCancelDownload: () -> Unit,
+    onConsumePendingAutoInstall: () -> Unit,
     onInstallApk: (File) -> Unit
 ) {
     val release = updateState.availableRelease ?: return
     val readyFile = updateState.readyApkPath?.let(::File)?.takeIf { it.isFile }
+    val formattedNotes = remember(release.notes) {
+        PortalProtocol.formatReleaseNotesForDisplay(release.notes)
+            .ifBlank { "包含功能升级、问题修复与播放体验优化。" }
+    }
 
-    // Automatically launch system installer once download & SHA-256 verification succeed
-    LaunchedEffect(updateState.readyApkPath) {
-        val path = updateState.readyApkPath
+    // Automatically launch system installer strictly once when a download finishes & verifies
+    LaunchedEffect(updateState.pendingAutoInstallPath) {
+        val path = updateState.pendingAutoInstallPath
         if (!path.isNullOrBlank()) {
+            onConsumePendingAutoInstall()
             val file = File(path)
             if (file.isFile) onInstallApk(file)
         }
@@ -81,7 +89,7 @@ fun AppUpdateDialog(
                         .verticalScroll(rememberScrollState())
                 ) {
                     Text(
-                        text = release.notes.ifBlank { "包含功能升级、问题修复与播放体验优化。" },
+                        text = formattedNotes,
                         style = MaterialTheme.typography.bodyMedium,
                         color = VinylColors.SecondaryInk
                     )

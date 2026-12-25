@@ -127,7 +127,7 @@ fun SettingsScreen(
             val updateValue = when {
                 uiState.appUpdate.isChecking -> "检查中…"
                 uiState.appUpdate.availableRelease != null -> "发现 v${uiState.appUpdate.availableRelease.versionName}"
-                else -> "v${BuildConfig.VERSION_NAME}"
+                else -> "已是最新"
             }
             SettingsMenuRow(
                 icon = Icons.Outlined.SystemUpdateAlt,

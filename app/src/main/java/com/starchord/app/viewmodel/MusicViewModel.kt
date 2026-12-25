@@ -109,6 +109,7 @@ data class AppUpdateUiState(
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = 0L,
     val readyApkPath: String? = null,
+    val pendingAutoInstallPath: String? = null,
     val errorMessage: String? = null
 ) {
     val progressFraction: Float?
@@ -636,7 +637,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     // ==================== Remote Servers (Navidrome / Subsonic & WebDAV) ====================
 
-    fun saveRemoteServer(config: RemoteServerConfig, autoSync: Boolean = true) {
+    fun saveRemoteServer(
+        config: RemoteServerConfig,
+        autoSync: Boolean = true,
+        customBannerMessage: String? = null
+    ) {
         viewModelScope.launch {
             val isNew = _uiState.value.remoteServers.none { it.id == config.id }
             val updated = if (isNew) {
@@ -649,7 +654,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     remoteServers = updated,
-                    bannerMessage = "已保存服务器「${config.name}」"
+                    bannerMessage = customBannerMessage ?: "已保存服务器「${config.name}」"
                 )
             }
             if (autoSync && config.enabled) {
@@ -1768,7 +1773,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 _uiState.update { it.copy(serverStatuses = it.serverStatuses + (candidate.id to test)) }
-                saveRemoteServer(candidate, autoSync = true)
+                saveRemoteServer(
+                    config = candidate,
+                    autoSync = true,
+                    customBannerMessage = "已登录${candidate.name}，正在同步曲库"
+                )
                 onResult(true, "登录成功，正在同步曲库")
             } finally {
                 _uiState.update { it.copy(isAuthenticatingCloud = false) }
@@ -1852,7 +1861,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     enabled = true,
                     isManagedCloud = true
                 )
-                saveRemoteServer(server, autoSync = true)
+                saveRemoteServer(
+                    config = server,
+                    autoSync = true,
+                    customBannerMessage = "注册成功，正在同步${server.name}"
+                )
                 onResult(true, reg.message)
             } finally {
                 _uiState.update { it.copy(isAuthenticatingCloud = false) }
@@ -1895,10 +1908,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     manualCheck = manual
                 )
                 _uiState.update {
+                    val prev = it.appUpdate.availableRelease
+                    val releaseChanged = prev == null ||
+                        prev.versionCode != release?.versionCode ||
+                        prev.sha256 != release.sha256
                     it.copy(
                         appUpdate = it.appUpdate.copy(
                             availableRelease = release,
                             showPrompt = shouldShow || it.appUpdate.showPrompt,
+                            readyApkPath = if (releaseChanged) null else it.appUpdate.readyApkPath,
+                            pendingAutoInstallPath = if (releaseChanged) null else it.appUpdate.pendingAutoInstallPath,
                             errorMessage = null
                         )
                     )
@@ -1910,12 +1929,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openUpdatePrompt() {
-        val rel = _uiState.value.appUpdate.availableRelease
-        if (rel != null) {
-            _uiState.update { it.copy(appUpdate = it.appUpdate.copy(showPrompt = true, errorMessage = null)) }
-        } else {
-            checkForAppUpdate(manual = true)
-        }
+        checkForAppUpdate(manual = true)
+    }
+
+    fun consumePendingAutoInstall() {
+        _uiState.update { it.copy(appUpdate = it.appUpdate.copy(pendingAutoInstallPath = null)) }
     }
 
     fun dismissUpdatePrompt() {
@@ -1964,11 +1982,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 )
                 if (result.ok && result.apkFile != null) {
+                    val path = result.apkFile.absolutePath
                     _uiState.update {
                         it.copy(
                             appUpdate = it.appUpdate.copy(
                                 isDownloading = false,
-                                readyApkPath = result.apkFile.absolutePath,
+                                readyApkPath = path,
+                                pendingAutoInstallPath = path,
                                 errorMessage = null
                             )
                         )

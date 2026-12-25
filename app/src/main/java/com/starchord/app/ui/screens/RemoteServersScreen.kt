@@ -107,6 +107,7 @@ fun RemoteServersScreen(
     onTestServer: (RemoteServerConfig, (ServerConnectionTestResult) -> Unit) -> Unit
 ) {
     var editingServer by remember { mutableStateOf<RemoteServerConfig?>(null) }
+    var pendingDeleteServer by remember { mutableStateOf<RemoteServerConfig?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
     var cloudSheetTab by remember { mutableStateOf<CloudAuthTab?>(null) }
 
@@ -147,11 +148,13 @@ fun RemoteServersScreen(
                 color = VinylColors.Ink,
                 modifier = Modifier.weight(1f)
             )
-            IconButton(
-                onClick = { showAddDialog = true },
-                modifier = Modifier.background(VinylColors.Panel, CircleShape)
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = "添加自定义服务器", tint = VinylColors.Accent)
+            if (uiState.remoteServers.isNotEmpty()) {
+                IconButton(
+                    onClick = { showAddDialog = true },
+                    modifier = Modifier.background(VinylColors.Panel, CircleShape)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "添加自定义服务器", tint = VinylColors.Accent)
+                }
             }
         }
 
@@ -178,7 +181,7 @@ fun RemoteServersScreen(
                     ) {
                         TextButton(onClick = { showAddDialog = true }) {
                             Text(
-                                "手动添加自定义服务器（Navidrome / WebDAV）",
+                                "添加自定义服务器（Navidrome / WebDAV）",
                                 color = VinylColors.SecondaryInk,
                                 style = MaterialTheme.typography.bodyMedium
                             )
@@ -300,7 +303,7 @@ fun RemoteServersScreen(
                                         Icon(Icons.Rounded.Edit, contentDescription = "编辑", tint = VinylColors.SecondaryInk, modifier = Modifier.size(18.dp))
                                     }
                                 }
-                                IconButton(onClick = { onDeleteServer(srv.id) }, modifier = Modifier.size(34.dp)) {
+                                IconButton(onClick = { pendingDeleteServer = srv }, modifier = Modifier.size(34.dp)) {
                                     Icon(Icons.Rounded.DeleteOutline, contentDescription = "移除", tint = VinylColors.DimText, modifier = Modifier.size(19.dp))
                                 }
                             }
@@ -353,6 +356,51 @@ fun RemoteServersScreen(
             onSave = { cfg ->
                 onSaveServer(cfg, true)
                 editingServer = null
+            }
+        )
+    }
+
+    pendingDeleteServer?.let { srv ->
+        val isManaged = srv.isManagedCloud || srv.id == PortalProtocol.BUILTIN_CLOUD_SERVER_ID
+        AlertDialog(
+            onDismissRequest = { pendingDeleteServer = null },
+            containerColor = VinylColors.ElevatedCard,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    text = if (isManaged) "退出${srv.name}" else "移除「${srv.name}」",
+                    color = VinylColors.Ink
+                )
+            },
+            text = {
+                Text(
+                    text = if (isManaged) {
+                        "退出后将清除该账号已同步的远程曲库缓存，可随时重新登录。"
+                    } else {
+                        "移除后将清除该服务器已同步的远程曲库缓存。"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = VinylColors.SecondaryInk
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteServer(srv.id)
+                        pendingDeleteServer = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = VinylColors.ErrorCrimson,
+                        contentColor = VinylColors.Ink
+                    )
+                ) {
+                    Text(if (isManaged) "退出账号" else "移除", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteServer = null }) {
+                    Text("取消", color = VinylColors.SecondaryInk)
+                }
             }
         )
     }

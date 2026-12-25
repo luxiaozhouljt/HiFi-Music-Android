@@ -148,6 +148,39 @@ object PortalProtocol {
         return expected == actualHex.trim().lowercase()
     }
 
+    /**
+     * Converts Markdown release notes (headings, bold markers, inline code backticks, bullet prefixes)
+     * into clean plain text suitable for native AlertDialog display.
+     */
+    fun formatReleaseNotesForDisplay(rawNotes: String): String {
+        if (rawNotes.isBlank()) return ""
+        val cleanedLines = rawNotes
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+            .lineSequence()
+            .map { rawLine ->
+                var line = rawLine.trimEnd()
+                line = line.replace(Regex("^\\s{0,3}#{1,6}\\s+"), "")
+                line = when {
+                    Regex("^\\s{2,}[-*+]\\s+").containsMatchIn(line) ->
+                        line.replaceFirst(Regex("^\\s{2,}[-*+]\\s+"), "  · ")
+                    Regex("^[-*+]\\s+").containsMatchIn(line) ->
+                        line.replaceFirst(Regex("^[-*+]\\s+"), "• ")
+                    else -> line
+                }
+                line = line
+                    .replace(Regex("\\*\\*(.+?)\\*\\*"), "$1")
+                    .replace(Regex("__(.+?)__"), "$1")
+                    .replace(Regex("`([^`]+)`"), "$1")
+                line
+            }
+            .toList()
+        return cleanedLines
+            .joinToString("\n")
+            .replace(Regex("\n{3,}"), "\n\n")
+            .trim()
+    }
+
     fun validateRegistrationInput(
         username: String,
         password: String,

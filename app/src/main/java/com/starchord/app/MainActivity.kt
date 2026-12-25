@@ -567,7 +567,7 @@ private fun StarChordApp(
                             onRefreshCloudConfig = { viewModel.refreshCloudPortalConfig(silent = true) },
                             onLoginBuiltInCloud = viewModel::loginBuiltInCloud,
                             onRegisterBuiltInCloud = viewModel::registerBuiltInCloud,
-                            onSaveServer = viewModel::saveRemoteServer,
+                            onSaveServer = { cfg, autoSync -> viewModel.saveRemoteServer(cfg, autoSync) },
                             onDeleteServer = viewModel::deleteRemoteServer,
                             onSyncServer = viewModel::syncRemoteServer,
                             onTestServer = viewModel::testRemoteServer
@@ -789,6 +789,7 @@ private fun StarChordApp(
             onSkipVersion = viewModel::skipAvailableUpdate,
             onStartDownload = viewModel::startUpdateDownload,
             onCancelDownload = viewModel::cancelUpdateDownload,
+            onConsumePendingAutoInstall = viewModel::consumePendingAutoInstall,
             onInstallApk = { apkFile ->
                 if (!PortalClient.canRequestPackageInstalls(context)) {
                     Toast.makeText(context, "请允许星弦安装应用，授权后返回点击立即安装", Toast.LENGTH_LONG).show()

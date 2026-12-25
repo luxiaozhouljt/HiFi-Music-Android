@@ -178,4 +178,23 @@ class PortalProtocolTest {
         )
         assertFalse(secondChanged)
     }
+
+    @Test
+    fun `formats Markdown release notes into clean readable plain text`() {
+        val md = """
+            ### 核心改进
+            - **内置云曲库**：通过 `/api/client-config` 自动同步
+              - 修复 `·  ·` 尾点问题
+            - *普通项目*保持可读
+        """.trimIndent()
+
+        val formatted = PortalProtocol.formatReleaseNotesForDisplay(md)
+        assertFalse(formatted.contains("###"))
+        assertFalse(formatted.contains("**"))
+        assertFalse(formatted.contains("`"))
+        assertEquals(
+            "核心改进\n• 内置云曲库：通过 /api/client-config 自动同步\n  · 修复 ·  · 尾点问题\n• *普通项目*保持可读",
+            formatted
+        )
+    }
 }
