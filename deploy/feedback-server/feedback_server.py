@@ -3,16 +3,25 @@
 StarChord Lightweight Self-Hosted Portal & Feedback Server (Zero third-party dependencies).
 
 Capabilities:
-  1. POST /api/feedback            - Bug reports & Missing-Song wishlists (per-IP rate limit, SQLite + JSONL, Webhook)
-  2. GET  /api/client-config       - Public dynamic library URL & registration capability config for App clients
-  3. POST /api/register            - Invite-code gated self-registration relayed to local Navidrome Admin API (isAdmin=false)
-  4. GET  /api/app/latest          - Public latest Android APK release metadata (versionCode, notes, downloadUrl, sha256)
-  5. GET  /downloads/<file>.apk    - Optional static APK download serving from FEEDBACK_DATA_DIR/downloads/
-  6. GET  /admin/feedback          - Token-protected web console: view/filter/mark-done/delete/clear feedback + publish app updates
-     POST /admin/feedback/delete   - Delete single record by id (JSON or form)
-     POST /admin/feedback/status   - Toggle open/done status by id (JSON or form)
-     POST /admin/feedback/clear    - Clear all or filtered records (JSON or form)
-     POST /admin/app/latest        - Publish/update latest Android release metadata (JSON or form)
+  1. POST /api/feedback                     - Bug reports & Missing-Song wishlists (per-IP rate limit, SQLite + JSONL, Webhook)
+  2. GET  /api/client-config                - Public dynamic library URL & registration capability config for App clients
+  3. POST /api/register                     - Invite-code gated self-registration relayed to local Navidrome Admin API (isAdmin=false)
+                                              Supports both SQLite one-time/limited/expiring invite codes and optional static INVITE_CODE env
+  4. GET  /api/app/latest                   - Public latest Android APK release metadata (versionCode, notes, downloadUrl, sha256)
+  5. GET  /downloads/<file>.apk             - Optional static APK download serving from FEEDBACK_DATA_DIR/downloads/
+  6. GET  /admin/feedback                   - Token-protected web console:
+                                              * view/filter/mark-done/delete/clear feedback
+                                              * generate/copy/revoke/delete one-time invite codes
+                                              * publish/update latest Android release config
+     POST /admin/feedback/delete            - Delete single feedback record by id (JSON or form)
+     POST /admin/feedback/status            - Toggle open/done feedback status by id (JSON or form)
+     POST /admin/feedback/clear             - Clear all or filtered feedback records (JSON or form)
+     GET  /admin/feedback/invites           - List invite codes as JSON (alias: /admin/invites)
+     POST /admin/feedback/invites/create    - Generate one-time / multi-use invite code(s) (alias: /admin/invites/create)
+     POST /admin/feedback/invites/revoke    - Revoke an invite code (alias: /admin/invites/revoke)
+     POST /admin/feedback/invites/delete    - Delete an invite code (alias: /admin/invites/delete)
+     POST /admin/feedback/invites/clear     - Clear used/expired/revoked or all invite codes (alias: /admin/invites/clear)
+     POST /admin/app/latest                 - Publish/update latest Android release metadata (JSON or form)
 
 Environment variables:
   FEEDBACK_BIND               Bind host (default: 127.0.0.1)
@@ -23,13 +32,14 @@ Environment variables:
   RATE_LIMIT_WINDOW           Feedback rate-limit window in seconds (default: 600)
   WEBHOOK_URL                 Optional outbound webhook URL (DingTalk / Feishu / WeCom / Generic)
 
-  LIBRARY_BASE_URL            Public Navidrome URL pushed to clients via /api/client-config (e.g. http://<vps>:4533 or https://music.example.com)
+  LIBRARY_BASE_URL            Public Navidrome URL pushed to clients via /api/client-config
   LIBRARY_NAME                Display name for the built-in cloud library (default: 星弦云曲库)
   NAVIDROME_INTERNAL_URL      Local Navidrome URL used by backend for user creation (default: http://127.0.0.1:4533)
   NAVIDROME_ADMIN_USER        Navidrome admin username (VPS-only secret, never exposed)
   NAVIDROME_ADMIN_PASS        Navidrome admin password (VPS-only secret, never exposed)
   NAVIDROME_LIBRARY_IDS       Optional comma-separated library IDs assigned to new users (auto-discovered if empty)
-  INVITE_CODE                 Comma-separated invite code(s) required for /api/register (strongly recommended)
+  INVITE_CODE                 Optional static reusable invite code(s), comma-separated (leave empty to use only DB one-time codes)
+  INVITE_CODE_REQUIRED        Whether registration requires an invite code (default: true; set false only for open registration)
   REGISTRATION_ENABLED        Explicit true/false override (default: true when NAVIDROME_ADMIN_USER & PASS are set)
   REGISTER_RATE_LIMIT_MAX     Max registration attempts per IP per window (default: 5)
   REGISTER_RATE_LIMIT_WINDOW  Registration rate-limit window in seconds (default: 3600)
@@ -49,6 +59,7 @@ import html
 import json
 import os
 import re
+import secrets
 import sqlite3
 import threading
 import time
@@ -71,7 +82,10 @@ NAVIDROME_INTERNAL_URL = os.environ.get("NAVIDROME_INTERNAL_URL", "http://127.0.
 NAVIDROME_ADMIN_USER = os.environ.get("NAVIDROME_ADMIN_USER", "").strip()
 NAVIDROME_ADMIN_PASS = os.environ.get("NAVIDROME_ADMIN_PASS", "").strip()
 NAVIDROME_LIBRARY_IDS_RAW = os.environ.get("NAVIDROME_LIBRARY_IDS", "").strip()
-INVITE_CODES = [c.strip() for c in os.environ.get("INVITE_CODE", "").split(",") if c.strip()]
+STATIC_INVITE_CODES = [c.strip() for c in os.environ.get("INVITE_CODE", "").split(",") if c.strip()]
+_INVITE_REQ_ENV = os.environ.get("INVITE_CODE_REQUIRED", "true").strip().lower()
+INVITE_CODE_REQUIRED = _INVITE_REQ_ENV not in ("0", "false", "no", "off")
+
 _REG_ENV = os.environ.get("REGISTRATION_ENABLED", "").strip().lower()
 if _REG_ENV in ("1", "true", "yes", "on"):
     REGISTRATION_ENABLED = bool(NAVIDROME_ADMIN_USER and NAVIDROME_ADMIN_PASS)
@@ -88,6 +102,8 @@ MAX_ADMIN_BODY_BYTES = 32768
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 RESERVED_USERNAMES = {"admin", "administrator", "root", "system", "starchord", "navidrome", "support", "null", "undefined"}
 APK_NAME_PATTERN = re.compile(r"^[A-Za-z0-9._-]+\.apk$")
+# Unambiguous uppercase alphabet (excludes 0/O/1/I) for comfortable phone typing
+INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 os.makedirs(DATA_DIR, exist_ok=True)
 DOWNLOADS_DIR = os.path.join(DATA_DIR, "downloads")
@@ -101,6 +117,14 @@ _release_lock = threading.Lock()
 _rate_lock = threading.Lock()
 _ip_hits: dict[str, collections.deque[float]] = {}
 _register_hits: dict[str, collections.deque[float]] = {}
+_inflight_invite_codes: set[str] = set()
+
+
+def utc_now_str(offset_hours: int = 0) -> str:
+    dt = datetime.datetime.now(datetime.timezone.utc)
+    if offset_hours:
+        dt = dt + datetime.timedelta(hours=offset_hours)
+    return dt.strftime("%Y-%m-%d %H:%M:%S")
 
 
 def init_db() -> None:
@@ -123,6 +147,22 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS invite_codes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                code TEXT NOT NULL UNIQUE,
+                note TEXT NOT NULL DEFAULT '',
+                max_uses INTEGER NOT NULL DEFAULT 1,
+                used_count INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL DEFAULT '',
+                last_used_at TEXT NOT NULL DEFAULT '',
+                used_by TEXT NOT NULL DEFAULT '',
+                revoked INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
         conn.commit()
 
 
@@ -140,6 +180,160 @@ def _rebuild_jsonl_locked(conn: sqlite3.Connection) -> None:
         for r in rows:
             f.write(json.dumps(dict(r), ensure_ascii=False) + "\n")
     os.replace(tmp_path, JSONL_PATH)
+
+
+def _generate_random_invite_code() -> str:
+    p1 = "".join(secrets.choice(INVITE_ALPHABET) for _ in range(4))
+    p2 = "".join(secrets.choice(INVITE_ALPHABET) for _ in range(4))
+    return f"SC-{p1}-{p2}"
+
+
+def create_invite_codes(count: int = 1, max_uses: int = 1, expires_hours: int = 72, note: str = "") -> list[dict]:
+    safe_count = min(max(int(count), 1), 20)
+    safe_max_uses = min(max(int(max_uses), 1), 100)
+    safe_hours = min(max(int(expires_hours), 0), 24 * 365)
+    safe_note = str(note or "").strip()[:80]
+    created_at = utc_now_str()
+    expires_at = utc_now_str(offset_hours=safe_hours) if safe_hours > 0 else ""
+
+    created: list[dict] = []
+    with _db_lock, sqlite3.connect(DB_PATH) as conn:
+        for _ in range(safe_count):
+            for _attempt in range(10):
+                code = _generate_random_invite_code()
+                try:
+                    cur = conn.execute(
+                        """
+                        INSERT INTO invite_codes (code, note, max_uses, used_count, created_at, expires_at)
+                        VALUES (?, ?, ?, 0, ?, ?)
+                        """,
+                        (code, safe_note, safe_max_uses, created_at, expires_at),
+                    )
+                    created.append(
+                        {
+                            "id": cur.lastrowid,
+                            "code": code,
+                            "note": safe_note,
+                            "max_uses": safe_max_uses,
+                            "used_count": 0,
+                            "created_at": created_at,
+                            "expires_at": expires_at,
+                            "last_used_at": "",
+                            "used_by": "",
+                            "revoked": 0,
+                        }
+                    )
+                    break
+                except sqlite3.IntegrityError:
+                    continue
+        conn.commit()
+    return created
+
+
+def list_invite_codes(limit: int = 100) -> list[dict]:
+    now = utc_now_str()
+    with _db_lock, sqlite3.connect(DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT * FROM invite_codes ORDER BY id DESC LIMIT ?",
+            (min(max(int(limit), 1), 500),),
+        ).fetchall()
+    result = []
+    for r in rows:
+        item = dict(r)
+        item["state"] = _invite_code_state(item, now)
+        result.append(item)
+    return result
+
+
+def _invite_code_state(item: dict, now: str) -> str:
+    if item.get("revoked"):
+        return "revoked"
+    if int(item.get("used_count", 0)) >= int(item.get("max_uses", 1)):
+        return "used"
+    exp = str(item.get("expires_at") or "").strip()
+    if exp and exp <= now:
+        return "expired"
+    return "active"
+
+
+def reserve_invite_code(candidate: str) -> tuple[bool, str, str | None, int | None]:
+    """
+    Validates and reserves an invite code before calling Navidrome.
+    Returns (ok, error_message, reservation_key_or_none, db_row_id_or_none).
+    DB codes are only incremented after Navidrome user creation succeeds so failed registrations
+    never burn a one-time invite code, while _inflight_invite_codes prevents concurrent double-spend.
+    """
+    if not INVITE_CODE_REQUIRED:
+        return True, "", None, None
+
+    cleaned = candidate.strip()
+    if not cleaned:
+        return False, "请输入邀请码", None, None
+
+    # 1. Check optional static env codes (case-sensitive constant-time match)
+    for static_code in STATIC_INVITE_CODES:
+        if hmac.compare_digest(cleaned, static_code):
+            return True, "", None, None
+
+    # 2. Check SQLite dynamic invite codes (normalized uppercase)
+    norm_code = cleaned.upper()
+    now = utc_now_str()
+    with _db_lock:
+        if norm_code in _inflight_invite_codes:
+            return False, "该邀请码正在被使用，请稍后再试", None, None
+
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.row_factory = sqlite3.Row
+            row = conn.execute(
+                "SELECT * FROM invite_codes WHERE UPPER(code) = ?",
+                (norm_code,),
+            ).fetchone()
+
+        if row is None:
+            return False, "邀请码不正确，请联系服主获取有效邀请码", None, None
+
+        item = dict(row)
+        state = _invite_code_state(item, now)
+        if state == "revoked":
+            return False, "该邀请码已被作废，请联系服主重新获取", None, None
+        if state == "used":
+            return False, "该邀请码已被使用，请联系服主获取新邀请码", None, None
+        if state == "expired":
+            return False, "该邀请码已过期，请联系服主获取新邀请码", None, None
+
+        _inflight_invite_codes.add(norm_code)
+        return True, "", norm_code, int(item["id"])
+
+
+def finalize_invite_code(reservation_key: str | None, db_row_id: int | None, consumed: bool, username: str) -> None:
+    if not reservation_key and db_row_id is None:
+        return
+    with _db_lock:
+        try:
+            if consumed and db_row_id is not None:
+                now = utc_now_str()
+                with sqlite3.connect(DB_PATH) as conn:
+                    row = conn.execute(
+                        "SELECT used_by FROM invite_codes WHERE id = ?",
+                        (db_row_id,),
+                    ).fetchone()
+                    prev_used_by = (row[0] if row else "").strip()
+                    next_used_by = f"{prev_used_by}, {username}" if prev_used_by else username
+                    conn.execute(
+                        """
+                        UPDATE invite_codes
+                        SET used_count = used_count + 1,
+                            last_used_at = ?,
+                            used_by = ?
+                        WHERE id = ?
+                        """,
+                        (now, next_used_by[:240], db_row_id),
+                    )
+                    conn.commit()
+        finally:
+            if reservation_key:
+                _inflight_invite_codes.discard(reservation_key)
 
 
 def _check_bucket_rate_limit(
@@ -165,15 +359,6 @@ def check_rate_limit(client_ip: str) -> bool:
 
 def check_register_rate_limit(client_ip: str) -> bool:
     return _check_bucket_rate_limit(_register_hits, client_ip, REGISTER_RATE_LIMIT_MAX, REGISTER_RATE_LIMIT_WINDOW)
-
-
-def verify_invite_code(candidate: str) -> bool:
-    if not INVITE_CODES:
-        return True
-    cleaned = candidate.strip()
-    if not cleaned:
-        return False
-    return any(hmac.compare_digest(cleaned, expected) for expected in INVITE_CODES)
 
 
 def send_webhook_text_async(title: str, text: str, extra: dict | None = None) -> None:
@@ -279,7 +464,7 @@ def save_latest_release(data: dict) -> dict:
         "downloadUrl": str(data["downloadUrl"]).strip()[:512],
         "sha256": str(data.get("sha256") or "").strip().lower()[:64],
         "forceUpdate": bool(data.get("forceUpdate", False)),
-        "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
+        "publishedAt": utc_now_str(),
     }
     with _release_lock:
         tmp_path = f"{RELEASE_JSON_PATH}.tmp"
@@ -388,7 +573,7 @@ def create_navidrome_user(username: str, password: str, display_name: str = "") 
 
 
 class FeedbackHandler(BaseHTTPRequestHandler):
-    server_version = "StarChordPortal/2.0"
+    server_version = "StarChordPortal/2.1"
 
     def log_message(self, format: str, *args) -> None:
         return
@@ -459,7 +644,7 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                 return True
         return False
 
-    def _admin_redirect_url(self, query: dict, body: dict | None = None) -> str:
+    def _admin_redirect_url(self, query: dict, body: dict | None = None, anchor: str = "") -> str:
         token = (query.get("token") or [""])[0].strip() or (str(body.get("token") or "").strip() if body else "")
         next_type = (query.get("type") or [""])[0].strip() or (str(body.get("return_type") or "").strip() if body else "")
         params = {}
@@ -468,7 +653,8 @@ class FeedbackHandler(BaseHTTPRequestHandler):
         if next_type in ("bug", "missing_song"):
             params["type"] = next_type
         qs = urllib.parse.urlencode(params)
-        return f"/admin/feedback?{qs}" if qs else "/admin/feedback"
+        base = f"/admin/feedback?{qs}" if qs else "/admin/feedback"
+        return f"{base}#{anchor}" if anchor else base
 
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
@@ -486,7 +672,7 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                     "libraryBaseUrl": LIBRARY_BASE_URL,
                     "libraryName": LIBRARY_NAME,
                     "registrationEnabled": REGISTRATION_ENABLED,
-                    "inviteCodeRequired": bool(INVITE_CODES),
+                    "inviteCodeRequired": INVITE_CODE_REQUIRED,
                 },
             )
             return
@@ -519,6 +705,22 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                     if not chunk:
                         break
                     self.wfile.write(chunk)
+            return
+
+        if parsed.path in ("/admin/feedback/invites", "/admin/invites"):
+            if not self._is_admin(query):
+                self._send_json(401, {"ok": False, "message": "Unauthorized"})
+                return
+            invites = list_invite_codes(limit=200)
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "count": len(invites),
+                    "staticInviteCount": len(STATIC_INVITE_CODES),
+                    "items": invites,
+                },
+            )
             return
 
         if parsed.path == "/admin/feedback":
@@ -556,12 +758,13 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                 self._send_json(200, {"ok": True, "count": len(items), "items": items})
                 return
 
-            self._render_admin_html(items, filter_type)
+            invites = list_invite_codes(limit=100)
+            self._render_admin_html(items, invites, filter_type)
             return
 
         self._send_json(404, {"ok": False, "message": "Not Found"})
 
-    def _render_admin_html(self, items: list[dict], filter_type: str) -> None:
+    def _render_admin_html(self, items: list[dict], invites: list[dict], filter_type: str) -> None:
         tok_q = urllib.parse.quote(ADMIN_TOKEN)
         tok_h = html.escape(ADMIN_TOKEN)
         ret_h = html.escape(filter_type)
@@ -602,9 +805,54 @@ class FeedbackHandler(BaseHTTPRequestHandler):
                 "</td></tr>"
             )
 
+        invite_rows_html = []
+        active_invite_count = 0
+        for inv in invites:
+            st = inv["state"]
+            if st == "active":
+                active_invite_count += 1
+            st_badge = {
+                "active": "<span class='tag ok'>可用</span>",
+                "used": "<span class='tag muted'>已用完</span>",
+                "expired": "<span class='tag warn'>已过期</span>",
+                "revoked": "<span class='tag err'>已吊销</span>",
+            }.get(st, st)
+            code_h = html.escape(inv["code"])
+            exp_text = html.escape(inv["expires_at"]) if inv.get("expires_at") else "永不过期"
+            used_by_text = html.escape(inv.get("used_by") or "-")
+            row_cls = "" if st == "active" else "done"
+            ops_html = f"<button type='button' class='btn' onclick=\"copyCode('{code_h}', this)\">复制</button> "
+            if st == "active":
+                ops_html += (
+                    "<form method='post' action='/admin/feedback/invites/revoke' style='display:inline' onsubmit=\"return confirm('确认作废此邀请码？')\">"
+                    f"<input type='hidden' name='token' value='{tok_h}'>"
+                    f"<input type='hidden' name='id' value='{inv['id']}'>"
+                    f"<input type='hidden' name='return_type' value='{ret_h}'>"
+                    "<button type='submit' class='btn'>作废</button></form> "
+                )
+            ops_html += (
+                "<form method='post' action='/admin/feedback/invites/delete' style='display:inline' onsubmit=\"return confirm('确认删除此邀请码记录？')\">"
+                f"<input type='hidden' name='token' value='{tok_h}'>"
+                f"<input type='hidden' name='id' value='{inv['id']}'>"
+                f"<input type='hidden' name='return_type' value='{ret_h}'>"
+                "<button type='submit' class='btn danger'>删除</button></form>"
+            )
+
+            invite_rows_html.append(
+                f"<tr class='{row_cls}'>"
+                f"<td><code class='code'>{code_h}</code></td>"
+                f"<td>{st_badge}</td>"
+                f"<td>{inv['used_count']} / {inv['max_uses']}</td>"
+                f"<td>{used_by_text}</td>"
+                f"<td>{html.escape(inv.get('note') or '-')}</td>"
+                f"<td>{exp_text}</td>"
+                f"<td class='ops'>{ops_html}</td>"
+                "</tr>"
+            )
+
         lib_status = html.escape(LIBRARY_BASE_URL) if LIBRARY_BASE_URL else "未配置 LIBRARY_BASE_URL"
         reg_status = (
-            f"已开启（{'需邀请码' if INVITE_CODES else '无邀请码'}）"
+            f"已开启（可用动态码 {active_invite_count} 个" + (f" + 固定口令 {len(STATIC_INVITE_CODES)} 个）" if STATIC_INVITE_CODES else "）")
             if REGISTRATION_ENABLED
             else "未开启（需配置 NAVIDROME_ADMIN_USER / PASS）"
         )
@@ -612,6 +860,12 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             f"v{html.escape(rel['versionName'])} (code {rel['versionCode']})"
             if rel["versionCode"] > 0
             else "尚未发布"
+        )
+        static_tip = (
+            "<p class='sub' style='margin:0 0 12px'>提示：当前环境变量仍配置了 "
+            f"{len(STATIC_INVITE_CODES)} 个固定共享口令（<code>INVITE_CODE</code>），如希望仅允许一次性邀请码，可从 <code>portal.conf</code> 移除该行后重启服务。</p>"
+            if STATIC_INVITE_CODES
+            else ""
         )
 
         page = (
@@ -626,15 +880,18 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             "table{width:100%;border-collapse:collapse;font-size:14px}th,td{border:1px solid #2b2836;padding:10px;text-align:left;vertical-align:top}"
             "th{background:#1d1a26;color:#dfb5ff}tr.done{opacity:.55}.sub{font-size:12px;color:#9d96b0;margin-top:4px}"
             ".detail{margin:0;white-space:pre-wrap;font-family:inherit}.ops{white-space:nowrap}"
+            ".code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:14px;color:#dfb5ff;letter-spacing:.5px}"
+            ".tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600}"
+            ".tag.ok{background:#183629;color:#7ef0b3}.tag.muted{background:#262330;color:#9d96b0}.tag.warn{background:#3a2d18;color:#ffd082}.tag.err{background:#3a1d27;color:#ffb4c4}"
             ".btn{background:#2b263b;color:#f3eff8;border:1px solid #413957;border-radius:8px;padding:5px 10px;cursor:pointer;font-size:12px}"
-            ".btn.primary{background:#dfb5ff;color:#1b1525;border-color:#dfb5ff;font-weight:700}"
+            ".btn.primary{background:#dfb5ff;color:#1b1525;border-color:#dfb5ff;font-weight:700;padding:7px 14px}"
             ".btn.danger{background:#3a1d27;color:#ffb4c4;border-color:#693042}"
             ".card{margin-top:26px;background:#181620;border:1px solid #2b2836;border-radius:14px;padding:18px}"
-            ".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:12px}"
+            ".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:12px}"
             "label{display:block;font-size:12px;color:#b8b2c7;margin-bottom:4px}"
-            "input[type=text],input[type=number],textarea{width:100%;box-sizing:border-box;background:#110f17;color:#f3eff8;border:1px solid #353047;border-radius:8px;padding:8px 10px;font-family:inherit}"
+            "input[type=text],input[type=number],select,textarea{width:100%;box-sizing:border-box;background:#110f17;color:#f3eff8;border:1px solid #353047;border-radius:8px;padding:8px 10px;font-family:inherit}"
             "</style>"
-            f"<h2>StarChord 管理后台（当前列表 {len(items)} 条）</h2>"
+            f"<h2>StarChord 管理后台（当前反馈 {len(items)} 条）</h2>"
             "<div class='meta'>"
             f"<span class='chip'>云曲库地址：{lib_status}</span>"
             f"<span class='chip'>自助注册：{html.escape(reg_status)}</span>"
@@ -646,6 +903,8 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             f"<a href='?token={tok_q}&type=missing_song'>仅缺歌</a>"
             f"<a href='?token={tok_q}&status=open'>仅待处理</a>"
             f"<a href='?token={tok_q}&format=json'>JSON 导出</a>"
+            "<a href='#invites'>↓ 邀请码管理</a>"
+            "<a href='#release'>↓ 版本推送</a>"
             "</div><div>"
             f"<form method='post' action='/admin/feedback/clear' style='display:inline' onsubmit=\"return confirm('确认清空所有已处理记录？')\">"
             f"<input type='hidden' name='token' value='{tok_h}'><input type='hidden' name='scope' value='done'>"
@@ -658,7 +917,29 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             "</div></div>"
             "<table><thead><tr><th>ID</th><th>时间 (UTC)</th><th>类型/状态</th><th>标题</th><th>详情</th><th>曲目上下文</th><th>环境</th><th>操作</th></tr></thead>"
             f"<tbody>{''.join(rows_html) if rows_html else '<tr><td colspan=8 style=\"text-align:center;color:#9d96b0;padding:24px\">暂无记录</td></tr>'}</tbody></table>"
-            "<div class='card'><h3>客户端版本更新推送（GET /api/app/latest）</h3>"
+
+            "<div class='card' id='invites'>"
+            "<div class='bar' style='margin-bottom:8px'><h3>邀请码管理（一次性 / 限次）</h3>"
+            f"<form method='post' action='/admin/feedback/invites/clear' style='display:inline' onsubmit=\"return confirm('确认清理所有已用完/已过期/已作废的邀请码？')\">"
+            f"<input type='hidden' name='token' value='{tok_h}'><input type='hidden' name='scope' value='inactive'>"
+            f"<input type='hidden' name='return_type' value='{ret_h}'>"
+            "<button type='submit' class='btn'>清理已失效邀请码</button></form></div>"
+            f"{static_tip}"
+            "<form method='post' action='/admin/feedback/invites/create' style='margin-bottom:16px'>"
+            f"<input type='hidden' name='token' value='{tok_h}'><input type='hidden' name='return_type' value='{ret_h}'>"
+            "<div class='grid'>"
+            "<div><label>备注（选填，如给谁用）</label><input type='text' name='note' placeholder='例如：给朋友小王'></div>"
+            "<div><label>可用次数</label><select name='maxUses'><option value='1' selected>1 次（一次性，用完即废）</option><option value='3'>3 次</option><option value='5'>5 次</option><option value='10'>10 次</option></select></div>"
+            "<div><label>有效期</label><select name='expiresHours'><option value='24'>24 小时</option><option value='72' selected>72 小时（3 天）</option><option value='168'>7 天</option><option value='0'>永不过期</option></select></div>"
+            "<div><label>生成数量</label><input type='number' name='count' min='1' max='20' value='1'></div>"
+            "</div>"
+            "<button type='submit' class='btn primary'>一键生成邀请码</button>"
+            "</form>"
+            "<table><thead><tr><th>邀请码</th><th>状态</th><th>使用次数</th><th>注册用户</th><th>备注</th><th>过期时间 (UTC)</th><th>操作</th></tr></thead>"
+            f"<tbody>{''.join(invite_rows_html) if invite_rows_html else '<tr><td colspan=7 style=\"text-align:center;color:#9d96b0;padding:18px\">尚未生成动态邀请码，点击上方按钮即可一键生成</td></tr>'}</tbody></table>"
+            "</div>"
+
+            "<div class='card' id='release'><h3>客户端版本更新推送（GET /api/app/latest）</h3>"
             "<form method='post' action='/admin/app/latest'>"
             f"<input type='hidden' name='token' value='{tok_h}'>"
             f"<input type='hidden' name='return_type' value='{ret_h}'>"
@@ -672,6 +953,11 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             f"<label style='display:flex;align-items:center;gap:8px;margin-bottom:14px'><input type='checkbox' name='forceUpdate' value='true' {'checked' if rel['forceUpdate'] else ''}>强制更新（隐藏「忽略此版本」）</label>"
             "<button type='submit' class='btn primary'>发布 / 更新客户端版本配置</button>"
             "</form></div>"
+            "<script>"
+            "function copyCode(code,btn){"
+            "if(navigator.clipboard){navigator.clipboard.writeText(code).then(function(){var old=btn.textContent;btn.textContent='已复制';setTimeout(function(){btn.textContent=old;},1200);}).catch(function(){prompt('复制邀请码：',code);});}"
+            "else{prompt('复制邀请码：',code);}}"
+            "</script>"
         ).encode("utf-8")
 
         self.send_response(200)
@@ -703,6 +989,22 @@ class FeedbackHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/admin/feedback/clear":
             self._handle_admin_clear(query)
+            return
+
+        if parsed.path in ("/admin/feedback/invites/create", "/admin/invites/create"):
+            self._handle_admin_invite_create(query)
+            return
+
+        if parsed.path in ("/admin/feedback/invites/revoke", "/admin/invites/revoke"):
+            self._handle_admin_invite_revoke(query)
+            return
+
+        if parsed.path in ("/admin/feedback/invites/delete", "/admin/invites/delete"):
+            self._handle_admin_invite_delete(query)
+            return
+
+        if parsed.path in ("/admin/feedback/invites/clear", "/admin/invites/clear"):
+            self._handle_admin_invite_clear(query)
             return
 
         if parsed.path == "/admin/app/latest":
@@ -745,7 +1047,7 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             str(data.get("currentTrackSource") or "").strip(),
         ]
         current_track = " · ".join([p for p in track_parts if p])[:160]
-        created_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        created_at = utc_now_str()
 
         with _db_lock, sqlite3.connect(DB_PATH) as conn:
             cur = conn.execute(
@@ -805,14 +1107,10 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             self._send_json(err_code, {"ok": False, "message": err_msg})
             return
 
-        invite_code = str(data.get("inviteCode", "")).strip()
-        if not verify_invite_code(invite_code):
-            self._send_json(403, {"ok": False, "message": "邀请码不正确，请联系服主确认"})
-            return
-
         username = str(data.get("username", "")).strip()
         password = str(data.get("password", ""))
         display_name = str(data.get("displayName", "")).strip()[:48]
+        invite_code = str(data.get("inviteCode", "")).strip()
 
         if not USERNAME_PATTERN.match(username) or username.lower() in RESERVED_USERNAMES:
             self._send_json(400, {"ok": False, "message": "用户名须为 3–32 位字母、数字、下划线或连字符"})
@@ -821,15 +1119,26 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"ok": False, "message": "密码长度须在 6–64 位之间"})
             return
 
-        ok, status, msg = create_navidrome_user(username, password, display_name)
-        if not ok:
-            self._send_json(status, {"ok": False, "message": msg})
+        invite_ok, invite_err, res_key, invite_row_id = reserve_invite_code(invite_code)
+        if not invite_ok:
+            self._send_json(403, {"ok": False, "message": invite_err})
             return
 
+        created_ok = False
+        try:
+            ok, status, msg = create_navidrome_user(username, password, display_name)
+            if not ok:
+                self._send_json(status, {"ok": False, "message": msg})
+                return
+            created_ok = True
+        finally:
+            finalize_invite_code(res_key, invite_row_id, consumed=created_ok, username=username)
+
+        invite_tag = f"\n邀请码：{res_key}" if res_key else ""
         send_webhook_text_async(
             "StarChord 新用户注册",
-            f"[StarChord · 新用户注册]\n用户名：{username}\n来源 IP：{client_ip}",
-            {"username": username},
+            f"[StarChord · 新用户注册]\n用户名：{username}{invite_tag}\n来源 IP：{client_ip}",
+            {"username": username, "inviteCode": res_key or ""},
         )
         self._send_json(
             200,
@@ -925,6 +1234,116 @@ class FeedbackHandler(BaseHTTPRequestHandler):
         else:
             self._send_json(200, {"ok": True, "deleted": deleted, "scope": scope})
 
+    def _handle_admin_invite_create(self, query: dict) -> None:
+        data, is_form, err_code, err_msg = self._read_post_data(MAX_PUBLIC_BODY_BYTES)
+        if data is None:
+            self._send_json(err_code, {"ok": False, "message": err_msg})
+            return
+        if not self._is_admin(query, data):
+            self._send_json(401, {"ok": False, "message": "Unauthorized"})
+            return
+        try:
+            count = int(data.get("count", 1))
+        except (TypeError, ValueError):
+            count = 1
+        try:
+            max_uses = int(data.get("maxUses", 1))
+        except (TypeError, ValueError):
+            max_uses = 1
+        try:
+            expires_hours = int(data.get("expiresHours", 72))
+        except (TypeError, ValueError):
+            expires_hours = 72
+        note = str(data.get("note", "")).strip()
+
+        created = create_invite_codes(count=count, max_uses=max_uses, expires_hours=expires_hours, note=note)
+        if is_form:
+            self._send_redirect(self._admin_redirect_url(query, data, anchor="invites"))
+        else:
+            self._send_json(200, {"ok": True, "created": created})
+
+    def _handle_admin_invite_revoke(self, query: dict) -> None:
+        data, is_form, err_code, err_msg = self._read_post_data(MAX_PUBLIC_BODY_BYTES)
+        if data is None:
+            self._send_json(err_code, {"ok": False, "message": err_msg})
+            return
+        if not self._is_admin(query, data):
+            self._send_json(401, {"ok": False, "message": "Unauthorized"})
+            return
+        try:
+            row_id = int(data.get("id", 0))
+        except (TypeError, ValueError):
+            row_id = 0
+        if row_id <= 0:
+            self._send_json(400, {"ok": False, "message": "Invalid id"})
+            return
+
+        with _db_lock, sqlite3.connect(DB_PATH) as conn:
+            cur = conn.execute("UPDATE invite_codes SET revoked = 1 WHERE id = ?", (row_id,))
+            conn.commit()
+            updated = cur.rowcount
+
+        if is_form:
+            self._send_redirect(self._admin_redirect_url(query, data, anchor="invites"))
+        else:
+            self._send_json(200, {"ok": True, "revoked": updated})
+
+    def _handle_admin_invite_delete(self, query: dict) -> None:
+        data, is_form, err_code, err_msg = self._read_post_data(MAX_PUBLIC_BODY_BYTES)
+        if data is None:
+            self._send_json(err_code, {"ok": False, "message": err_msg})
+            return
+        if not self._is_admin(query, data):
+            self._send_json(401, {"ok": False, "message": "Unauthorized"})
+            return
+        try:
+            row_id = int(data.get("id", 0))
+        except (TypeError, ValueError):
+            row_id = 0
+        if row_id <= 0:
+            self._send_json(400, {"ok": False, "message": "Invalid id"})
+            return
+
+        with _db_lock, sqlite3.connect(DB_PATH) as conn:
+            cur = conn.execute("DELETE FROM invite_codes WHERE id = ?", (row_id,))
+            conn.commit()
+            deleted = cur.rowcount
+
+        if is_form:
+            self._send_redirect(self._admin_redirect_url(query, data, anchor="invites"))
+        else:
+            self._send_json(200, {"ok": True, "deleted": deleted})
+
+    def _handle_admin_invite_clear(self, query: dict) -> None:
+        data, is_form, err_code, err_msg = self._read_post_data(MAX_PUBLIC_BODY_BYTES)
+        if data is None:
+            self._send_json(err_code, {"ok": False, "message": err_msg})
+            return
+        if not self._is_admin(query, data):
+            self._send_json(401, {"ok": False, "message": "Unauthorized"})
+            return
+        scope = str(data.get("scope", "inactive")).strip().lower()
+        now = utc_now_str()
+        with _db_lock, sqlite3.connect(DB_PATH) as conn:
+            if scope == "all":
+                cur = conn.execute("DELETE FROM invite_codes")
+                deleted = cur.rowcount
+            else:
+                cur = conn.execute(
+                    """
+                    DELETE FROM invite_codes
+                    WHERE revoked = 1 OR used_count >= max_uses OR (expires_at != '' AND expires_at <= ?)
+                    """,
+                    (now,),
+                )
+                deleted = cur.rowcount
+            conn.commit()
+
+        if is_form:
+            self._send_redirect(self._admin_redirect_url(query, data, anchor="invites"))
+        else:
+            self._send_json(200, {"ok": True, "deleted": deleted, "scope": scope})
+
     def _handle_admin_publish_release(self, query: dict) -> None:
         data, is_form, err_code, err_msg = self._read_post_data(MAX_ADMIN_BODY_BYTES)
         if data is None:
@@ -963,7 +1382,7 @@ class FeedbackHandler(BaseHTTPRequestHandler):
             }
         )
         if is_form:
-            self._send_redirect(self._admin_redirect_url(query, data))
+            self._send_redirect(self._admin_redirect_url(query, data, anchor="release"))
         else:
             self._send_json(200, {"ok": True, "release": saved})
 

@@ -83,5 +83,9 @@ powershell -ExecutionPolicy Bypass -File .\pc-windows-oneclick.ps1 -MusicFolder 
    - 切到 HTTPS 后，在云厂商安全组放行 `80 / 443 / 7000`，**关闭公网 `4533` 与 `4534`**，所有音乐流与反馈统一走 `443` 加密传输；
    - 在 Navidrome 后台为亲友创建**普通非管理员账号**（严禁把管理员账号密码写进 APK）。
    - App 内置固定门户地址（默认 `https://music.lumastar.top`），自动对接 `/api/feedback`（反馈）、`/api/client-config`（动态曲库地址）、`/api/register`（邀请码自助注册）与 `/api/app/latest`（版本更新推送）。
-   - 管理员可随时打开脚本输出的 `https://music.你的域名.com/admin/feedback?token=你的管理Token` 查看、标为已处理、删除或清空反馈，并在页面底部直接发布新版本更新配置（推荐配合 Cloudflare R2 托管签名 APK）。
-   - 如使用 Cloudflare Tunnel，仅需将 `/api/feedback*`、`/api/client-config`、`/api/register`、`/api/app/*`、`/downloads/*`、`/admin/*` 转发至 `http://127.0.0.1:4534` 并在 `/etc/systemd/system/starchord-feedback.service` 中配置 `LIBRARY_BASE_URL`、`NAVIDROME_ADMIN_USER`、`NAVIDROME_ADMIN_PASS` 与 `INVITE_CODE`。
+   - 管理员可随时打开脚本输出的 `https://music.你的域名.com/admin/feedback?token=你的管理Token`：
+     - 查看、标为已处理、删除或清空反馈与缺歌记录；
+     - **一键生成一次性 / 限次 / 限时邀请码**（带一键复制、作废与清理，注册失败绝不消耗次数；移除环境变量 `INVITE_CODE` 后即切换为纯一次性动态码模式）；
+     - 查看或手动修改客户端版本更新推送配置。
+   - **GitHub Actions 自动推 Cloudflare R2 + 自动发版**：在 GitHub 仓库 Secrets 配置 `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET`、`R2_PUBLIC_BASE_URL` 与 `PORTAL_ADMIN_TOKEN` 后，每次推送 `v*` 标签（或在 Actions 页手动勾选 `publish_r2_update`）即自动上传签名 APK 至 R2 并自动调用 `/admin/app/latest` 推送至全部客户端。
+   - 如使用 Cloudflare Tunnel，按路径转发 `/api/(feedback|client-config|register|app)`、`/admin/(feedback|app)` 与 `/downloads` 至 `http://127.0.0.1:4534`（保留根路径指向 `127.0.0.1:4533` Navidrome 网页端）。

@@ -10,6 +10,17 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      publish_r2_update:
+        description: 'Upload signed APK to Cloudflare R2 and publish client update (/admin/app/latest)'
+        required: false
+        type: boolean
+        default: false
+      force_update:
+        description: 'Mark published client update as forceUpdate'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -47,6 +58,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          PUBLISH_R2_UPDATE: ${{ inputs.publish_r2_update || false }}
         run: |
           KEYSTORE_PATH="$RUNNER_TEMP/starchord-release.keystore"
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
@@ -56,8 +68,8 @@ jobs:
             echo "SIGNING_STORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
             echo "SIGNING_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
             echo "SIGNING_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
-          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            echo "::error::Release tags require the existing Android signing key."
+          elif [[ "$GITHUB_REF" == refs/tags/v* || "$PUBLISH_R2_UPDATE" == "true" ]]; then
+            echo "::error::Release builds require the existing Android signing key."
             exit 1
           else
             echo "Signing mode: EPHEMERAL FALLBACK (no release keystore secrets configured; generating temporary self-signed keystore)"
@@ -81,16 +93,24 @@ jobs:
 
       - name: Verify APK signature & compute SHA-256
         shell: bash
+        env:
+          PUBLISH_R2_UPDATE: ${{ inputs.publish_r2_update || false }}
         run: |
           mkdir -p dist
           VERSION_NAME="$(jq -er '.elements[0].versionName' app/build/outputs/apk/release/output-metadata.json)"
+          VERSION_CODE="$(jq -er '.elements[0].versionCode' app/build/outputs/apk/release/output-metadata.json)"
           VERSION_TAG="$VERSION_NAME-${GITHUB_SHA::7}"
+          IS_RELEASE_PUBLISH="false"
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             if [[ "$GITHUB_REF_NAME" != "v$VERSION_NAME" ]]; then
               echo "::error::Release tag and APK version must match."
               exit 1
             fi
             VERSION_TAG="$VERSION_NAME"
+            IS_RELEASE_PUBLISH="true"
+          elif [[ "$PUBLISH_R2_UPDATE" == "true" ]]; then
+            VERSION_TAG="$VERSION_NAME"
+            IS_RELEASE_PUBLISH="true"
           fi
           SRC_APK="app/build/outputs/apk/release/app-release.apk"
           OUT_APK="dist/StarChord-${VERSION_TAG}-release.apk"
@@ -98,7 +118,7 @@ jobs:
 
           APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)"
           "$APKSIGNER" verify --verbose --print-certs "$OUT_APK" | tee "$RUNNER_TEMP/apk-signature.txt"
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+          if [[ "$IS_RELEASE_PUBLISH" == "true" ]]; then
             # Keep published APKs upgrade-compatible with the v4.1.0 release.
             EXPECTED_CERT="9b6ea432cd6f14fc0ff7c47644990fed80f931f532b037c00939bb2a0f7957ad"
             ACTUAL_CERT="$(awk '/certificate SHA-256 digest:/ {print tolower($NF)}' "$RUNNER_TEMP/apk-signature.txt" | sort -u)"
@@ -109,6 +129,13 @@ jobs:
           fi
 
           (cd dist && sha256sum "$(basename "$OUT_APK")" > "$(basename "$OUT_APK").sha256")
+          APK_SHA256="$(awk '{print $1}' "${OUT_APK}.sha256")"
+          {
+            echo "RELEASE_VERSION_NAME=$VERSION_NAME"
+            echo "RELEASE_VERSION_CODE=$VERSION_CODE"
+            echo "RELEASE_APK_PATH=$OUT_APK"
+            echo "RELEASE_APK_SHA256=$APK_SHA256"
+          } >> "$GITHUB_ENV"
           ls -lh dist/
           cat dist/*.sha256
 
@@ -148,3 +175,85 @@ jobs:
             gh release create "$TAG" dist/*.apk dist/*.sha256 \
               --verify-tag --title "StarChord · 星弦 $TAG" "${NOTES[@]}"
           fi
+
+      - name: Upload Signed APK to Cloudflare R2 & Publish Client Update
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_r2_update == true)
+        shell: bash
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
+          PORTAL_ADMIN_TOKEN: ${{ secrets.PORTAL_ADMIN_TOKEN }}
+          PORTAL_BASE_URL: ${{ secrets.PORTAL_BASE_URL }}
+          FORCE_UPDATE: ${{ inputs.force_update || false }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$R2_ACCOUNT_ID" || -z "$R2_ACCESS_KEY_ID" || -z "$R2_SECRET_ACCESS_KEY" || -z "$R2_BUCKET" || -z "$R2_PUBLIC_BASE_URL" ]]; then
+            echo "::notice::Skipping Cloudflare R2 upload & portal auto-publish: configure R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, and R2_PUBLIC_BASE_URL in repository secrets."
+            exit 0
+          fi
+
+          APK_NAME="$(basename "$RELEASE_APK_PATH")"
+          R2_ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          export AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID"
+          export AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
+          export AWS_DEFAULT_REGION="auto"
+          export AWS_EC2_METADATA_DISABLED="true"
+          export AWS_REQUEST_CHECKSUM_CALCULATION="when_required"
+          export AWS_RESPONSE_CHECKSUM_VALIDATION="when_required"
+
+          echo "Uploading $APK_NAME to Cloudflare R2 bucket $R2_BUCKET..."
+          aws s3 cp "$RELEASE_APK_PATH" "s3://${R2_BUCKET}/releases/${APK_NAME}" \
+            --endpoint-url "$R2_ENDPOINT" \
+            --content-type "application/vnd.android.package-archive" \
+            --cache-control "public, max-age=31536000, immutable"
+          aws s3 cp "${RELEASE_APK_PATH}.sha256" "s3://${R2_BUCKET}/releases/${APK_NAME}.sha256" \
+            --endpoint-url "$R2_ENDPOINT" \
+            --content-type "text/plain; charset=utf-8" \
+            --cache-control "public, max-age=31536000, immutable"
+
+          DOWNLOAD_URL="${R2_PUBLIC_BASE_URL%/}/releases/${APK_NAME}"
+          echo "Published R2 APK URL: $DOWNLOAD_URL"
+
+          if [[ -z "$PORTAL_ADMIN_TOKEN" ]]; then
+            echo "::notice::R2 upload succeeded, skipping portal publish because PORTAL_ADMIN_TOKEN secret is not set."
+            exit 0
+          fi
+
+          TARGET_PORTAL="${PORTAL_BASE_URL:-https://music.lumastar.top}"
+          TARGET_PORTAL="${TARGET_PORTAL%/}"
+          PAYLOAD_FILE="$RUNNER_TEMP/release-payload.json"
+          DOWNLOAD_URL="$DOWNLOAD_URL" python3 - <<'PY' > "$PAYLOAD_FILE"
+          import json, os, pathlib
+
+          ver_name = os.environ["RELEASE_VERSION_NAME"]
+          ver_code = int(os.environ["RELEASE_VERSION_CODE"])
+          notes_path = pathlib.Path(f"releases/v{ver_name}.md")
+          notes = ""
+          if notes_path.is_file():
+              lines = notes_path.read_text(encoding="utf-8").splitlines()
+              if lines and lines[0].lstrip().startswith("## "):
+                  lines = lines[1:]
+              notes = "\n".join(lines).strip()
+
+          payload = {
+              "versionCode": ver_code,
+              "versionName": ver_name,
+              "downloadUrl": os.environ["DOWNLOAD_URL"],
+              "sha256": os.environ["RELEASE_APK_SHA256"],
+              "notes": notes,
+              "forceUpdate": os.environ.get("FORCE_UPDATE", "false").lower() == "true",
+          }
+          print(json.dumps(payload, ensure_ascii=False))
+          PY
+
+          echo "Publishing v${RELEASE_VERSION_NAME} (code ${RELEASE_VERSION_CODE}) to ${TARGET_PORTAL}/admin/app/latest..."
+          RESP="$(curl -fsSL --retry 3 --retry-delay 3 \
+            -X POST "${TARGET_PORTAL}/admin/app/latest" \
+            -H "Authorization: Bearer ${PORTAL_ADMIN_TOKEN}" \
+            -H "Content-Type: application/json; charset=utf-8" \
+            --data-binary "@${PAYLOAD_FILE}")"
+          echo "Portal response: $RESP"
+          echo "$RESP" | jq -e '.ok == true' >/dev/null
