@@ -26,12 +26,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -79,6 +79,7 @@ enum class LibraryViewTab(val label: String, val headline: String) {
 fun LibraryScreen(
     uiState: MusicUiState,
     initialTab: LibraryViewTab = LibraryViewTab.SONGS,
+    initialArtistDrill: String? = null,
     onBack: () -> Unit,
     onSelectTrack: (List<Track>, Int) -> Unit,
     onPlayAll: (List<Track>) -> Unit,
@@ -90,13 +91,13 @@ fun LibraryScreen(
     onRequestLocalPermission: () -> Unit,
     onScanLocal: () -> Unit,
     onSyncRemote: () -> Unit,
-    onShuffleRadio: (List<Track>) -> Unit,
     onGoRemoteServers: () -> Unit
 ) {
     var sourceFilter by rememberSaveable { mutableStateOf(SourceFilter.ALL) }
     var viewTab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
-    var drillTitle by rememberSaveable { mutableStateOf<String?>(null) }
-    var drillKind by rememberSaveable { mutableStateOf<String?>(null) }
+    var drillTitle by rememberSaveable(initialArtistDrill) { mutableStateOf(initialArtistDrill) }
+    var drillKind by rememberSaveable(initialArtistDrill) { mutableStateOf(if (initialArtistDrill != null) "ARTIST" else null) }
+    val isSyncing = uiState.isScanningLocal || uiState.syncingServerIds.isNotEmpty()
 
     val scopedTracks = remember(uiState.allTracks, uiState.localTracks, uiState.remoteTracks, sourceFilter) {
         when (sourceFilter) {
@@ -124,7 +125,7 @@ fun LibraryScreen(
     val albumPairs = remember(scopedAlbums) { scopedAlbums.chunked(2) }
     val artistRows = remember(scopedArtists) { scopedArtists.chunked(2) }
 
-    BackHandler(enabled = drillTitle != null) {
+    BackHandler(enabled = drillTitle != null && initialArtistDrill == null) {
         drillTitle = null
         drillKind = null
     }
@@ -166,7 +167,7 @@ fun LibraryScreen(
         ) {
             IconButton(
                 onClick = {
-                    if (drillTitle != null) {
+                    if (drillTitle != null && initialArtistDrill == null) {
                         drillTitle = null
                         drillKind = null
                     } else onBack()
@@ -193,23 +194,42 @@ fun LibraryScreen(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (displayedTracks.isNotEmpty()) {
-                IconButton(
-                    onClick = { onShuffleRadio(displayedTracks) },
-                    modifier = Modifier.background(VinylColors.Panel, CircleShape)
-                ) {
-                    Icon(Icons.Rounded.Shuffle, "随机播放", tint = VinylColors.Accent)
-                }
-            }
-            IconButton(
-                onClick = ::triggerRefresh,
-                modifier = Modifier.background(VinylColors.Panel, CircleShape)
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (isSyncing) VinylColors.AccentContainer else VinylColors.Accent,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(enabled = !isSyncing, onClick = ::triggerRefresh)
             ) {
-                Icon(Icons.Rounded.Refresh, "刷新曲库", tint = VinylColors.Ink)
+                Row(
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    if (isSyncing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = VinylColors.Accent
+                        )
+                    } else {
+                        Icon(
+                            Icons.Rounded.Sync,
+                            contentDescription = null,
+                            tint = VinylColors.OnAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Text(
+                        text = if (isSyncing) "同步中" else "同步",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = if (isSyncing) VinylColors.Accent else VinylColors.OnAccent
+                    )
+                }
             }
         }
 
-        if (uiState.isScanningLocal || uiState.syncingServerIds.isNotEmpty()) {
+        if (isSyncing) {
             LinearProgressIndicator(
                 modifier = Modifier
                     .fillMaxWidth()

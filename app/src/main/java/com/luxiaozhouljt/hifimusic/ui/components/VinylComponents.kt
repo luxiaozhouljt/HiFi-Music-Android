@@ -474,8 +474,9 @@ fun TrackRowItem(
 }
 
 /**
- * Plan A enhanced MiniPlayerBar with full Previous / Play-Pause / Next controls,
- * thin rose-lavender progress indicator, and horizontal swipe-skip + upward swipe-expand gestures.
+ * Plan B compact single-row 3-button MiniPlayerBar:
+ * tighter horizontal margins + unified dark capsule housing Previous / Lavender Play-Pause / Next
+ * so long song titles stay uncramped while keeping single-tap 3-button control and swipe gestures.
  */
 @Composable
 fun MiniPlayerBar(
@@ -499,7 +500,7 @@ fun MiniPlayerBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(22.dp))
             .background(VinylColors.Dock)
             .pointerInput(track.stableKey) {
@@ -535,22 +536,22 @@ fun MiniPlayerBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                .padding(horizontal = 9.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             CoverArtwork(
                 artworkUri = track.artworkUri,
                 contentDescription = track.title,
-                size = 42.dp,
-                cornerRadius = 14.dp
+                size = 38.dp,
+                cornerRadius = 12.dp
             )
 
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(9.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = track.title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold),
                     color = VinylColors.Ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -564,66 +565,80 @@ fun MiniPlayerBar(
                 )
             }
 
+            Spacer(modifier = Modifier.width(6.dp))
+
             Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(VinylColors.Background.copy(alpha = 0.86f))
+                    .padding(horizontal = 4.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                IconButton(
-                    modifier = Modifier.size(36.dp),
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSkipPrevious()
-                    }
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSkipPrevious()
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipPrevious,
                         contentDescription = "上一首",
-                        tint = VinylColors.Ink,
-                        modifier = Modifier.size(22.dp)
+                        tint = VinylColors.SecondaryInk,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
 
-                IconButton(
+                Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .background(VinylColors.Background, CircleShape),
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onTogglePlayPause()
-                    }
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(VinylColors.Accent)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onTogglePlayPause()
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
                     if (isBuffering) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(34.dp),
+                            modifier = Modifier.size(28.dp),
                             strokeWidth = 2.dp,
-                            color = VinylColors.Accent
+                            color = VinylColors.OnAccent
                         )
                     }
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (isPlaying) "暂停" else "播放",
-                        tint = VinylColors.Ink,
-                        modifier = Modifier.size(24.dp)
+                        tint = VinylColors.OnAccent,
+                        modifier = Modifier.size(21.dp)
                     )
                 }
 
-                IconButton(
-                    modifier = Modifier.size(36.dp),
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSkipNext()
-                    }
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSkipNext()
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "下一首",
-                        tint = VinylColors.Ink,
-                        modifier = Modifier.size(22.dp)
+                        tint = VinylColors.SecondaryInk,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
         }
-        Canvas(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(2.dp)) {
+        Canvas(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(2.dp)) {
             drawRect(Brush.horizontalGradient(listOf(VinylColors.Rose, VinylColors.Accent)), size = Size(size.width * progress, size.height))
         }
     }

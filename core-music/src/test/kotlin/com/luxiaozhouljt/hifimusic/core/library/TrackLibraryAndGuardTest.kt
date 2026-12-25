@@ -277,4 +277,22 @@ class TrackLibraryAndGuardTest {
             TrackLibraryEngine.filterByFolder(tracks, "My  Music").map { it.id }
         )
     }
+
+    @Test
+    fun `daily recommendations are deterministic per day, refresh per batch, and favor varied unplayed artists`() {
+        val songs = (1..12).map { i ->
+            Track("$i", "Song $i", "Artist ${(i - 1) % 6}", "Album", "file:///$i")
+        }
+        val recent = songs.take(3).map { it.stableKey }
+
+        val first = TrackLibraryEngine.dailyRecommendations(songs, recent, daySeed = 20447L, batchOffset = 0, limit = 3)
+        val same = TrackLibraryEngine.dailyRecommendations(songs, recent, daySeed = 20447L, batchOffset = 0, limit = 3)
+        val nextBatch = TrackLibraryEngine.dailyRecommendations(songs, recent, daySeed = 20447L, batchOffset = 1, limit = 3)
+
+        assertEquals(3, first.size)
+        assertEquals(first, same)
+        assertTrue(first.all { it.stableKey !in recent })
+        assertEquals(3, first.map { it.artist }.toSet().size)
+        assertFalse(first == nextBatch)
+    }
 }

@@ -2,6 +2,7 @@ package com.luxiaozhouljt.hifimusic.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
@@ -40,8 +42,10 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueuePlayNext
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -58,6 +62,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -71,6 +76,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
@@ -78,16 +84,21 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.luxiaozhouljt.hifimusic.core.library.TrackLibraryEngine
 import com.luxiaozhouljt.hifimusic.core.model.AlbumGroup
+import com.luxiaozhouljt.hifimusic.core.model.ArtistGroup
 import com.luxiaozhouljt.hifimusic.core.model.Track
 import com.luxiaozhouljt.hifimusic.ui.components.CoverArtwork
 import com.luxiaozhouljt.hifimusic.ui.components.HeadphoneStar
+import com.luxiaozhouljt.hifimusic.ui.components.QualityBadgePill
 import com.luxiaozhouljt.hifimusic.ui.components.TrackRowItem
 import com.luxiaozhouljt.hifimusic.ui.theme.VinylColors
 import com.luxiaozhouljt.hifimusic.viewmodel.MusicUiState
+import java.time.LocalDate
 import java.time.LocalTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -105,7 +116,8 @@ fun HomeScreen(
     onAddToPlaylist: (Track) -> Unit,
     onCacheTracksOffline: (String, List<Track>) -> Unit,
     onOpenAlbum: (AlbumGroup) -> Unit,
-    onOpenRecents: () -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenAllArtists: () -> Unit,
     onGoScanLocal: () -> Unit,
     onGoRemoteServers: () -> Unit
 ) {
@@ -146,7 +158,8 @@ fun HomeScreen(
             else -> DiscoveryFeed(
                 uiState = uiState,
                 onOpenAlbum = onOpenAlbum,
-                onOpenRecents = onOpenRecents,
+                onOpenArtist = onOpenArtist,
+                onOpenAllArtists = onOpenAllArtists,
                 onSelectTrack = onSelectTrack,
                 onEnqueueNext = onEnqueueNext,
                 onToggleFavorite = onToggleFavorite,
@@ -310,7 +323,8 @@ private fun EmptyLibrary(
 private fun DiscoveryFeed(
     uiState: MusicUiState,
     onOpenAlbum: (AlbumGroup) -> Unit,
-    onOpenRecents: () -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenAllArtists: () -> Unit,
     onSelectTrack: (List<Track>, Int) -> Unit,
     onEnqueueNext: (Track) -> Unit,
     onToggleFavorite: (Track) -> Unit,
@@ -318,11 +332,22 @@ private fun DiscoveryFeed(
     onCacheTracksOffline: (String, List<Track>) -> Unit
 ) {
     val library = uiState.allTracks
-    val recents = uiState.recentTracks
     val albums = remember(uiState.albums) { uiState.albums.take(12) }
+    val featuredArtists = remember(uiState.artists) { uiState.artists.take(10) }
     val scope = rememberCoroutineScope()
     var launchingMix by remember { mutableStateOf(false) }
+    var batchOffset by rememberSaveable { mutableIntStateOf(0) }
+    val daySeed = remember { LocalDate.now().toEpochDay() }
     val recentKeys = uiState.recentTrackKeys
+    val dailyPicks = remember(library, recentKeys, daySeed, batchOffset) {
+        TrackLibraryEngine.dailyRecommendations(
+            library = library,
+            recentKeys = recentKeys,
+            daySeed = daySeed,
+            batchOffset = batchOffset,
+            limit = 3
+        )
+    }
     val greeting = remember {
         when (LocalTime.now().hour) {
             in 5..10 -> "早上好"
@@ -331,6 +356,7 @@ private fun DiscoveryFeed(
             else -> "晚上好"
         }
     }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
@@ -366,22 +392,23 @@ private fun DiscoveryFeed(
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
         }
-        item(key = "recent_header") {
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "最近播放",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontFamily = FontFamily.Serif,
-                    color = VinylColors.Ink
-                )
-                if (recents.isNotEmpty()) {
-                    TextButton(onClick = onOpenRecents, contentPadding = PaddingValues(horizontal = 2.dp)) {
+
+        if (featuredArtists.isNotEmpty()) {
+            item(key = "artists_section") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "常听歌手",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontFamily = FontFamily.Serif,
+                        color = VinylColors.Ink
+                    )
+                    TextButton(onClick = onOpenAllArtists, contentPadding = PaddingValues(horizontal = 2.dp)) {
                         Text("全部", style = MaterialTheme.typography.bodyMedium, color = VinylColors.SecondaryInk)
                         Icon(
                             Icons.AutoMirrored.Rounded.KeyboardArrowRight,
@@ -391,30 +418,110 @@ private fun DiscoveryFeed(
                         )
                     }
                 }
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp)
+                ) {
+                    items(featuredArtists, key = { "home_art_${it.key}" }) { artist ->
+                        FeaturedArtistBubble(artist = artist, onClick = { onOpenArtist(artist.name) })
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
             }
         }
-        if (recents.isEmpty()) {
-            item {
+
+        item(key = "daily_header") {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
                 Text(
-                    "播放过的歌曲会出现在这里。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = VinylColors.SecondaryInk
+                    text = "今日推荐",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontFamily = FontFamily.Serif,
+                    color = VinylColors.Ink
                 )
+                if (library.size > 3) {
+                    TextButton(
+                        onClick = { batchOffset++ },
+                        contentPadding = PaddingValues(horizontal = 6.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            tint = VinylColors.Accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("换一批", style = MaterialTheme.typography.bodyMedium, color = VinylColors.Accent)
+                    }
+                }
             }
         }
-        itemsIndexed(recents.take(5), key = { index, track -> "recent_${index}_${track.stableKey}" }) { index, track ->
-            RecentTrack(
+
+        itemsIndexed(dailyPicks, key = { index, track -> "daily_${batchOffset}_${index}_${track.stableKey}" }) { index, track ->
+            DailyPickTrack(
                 track = track,
                 isCurrent = track.stableKey == uiState.currentTrack?.stableKey,
                 isFavorite = track.stableKey in uiState.favoriteKeys,
                 isCachedOffline = track.stableKey in uiState.cachedTrackKeys,
-                onPlay = { onSelectTrack(recents, index) },
+                onPlay = { onSelectTrack(dailyPicks, index) },
                 onEnqueueNext = { onEnqueueNext(track) },
                 onToggleFavorite = { onToggleFavorite(track) },
                 onAddToPlaylist = { onAddToPlaylist(track) },
                 onCacheOffline = { onCacheTracksOffline(track.title, listOf(track)) }
             )
         }
+    }
+}
+
+@Composable
+private fun FeaturedArtistBubble(
+    artist: ArtistGroup,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(64.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(58.dp)
+                .clip(CircleShape)
+                .background(VinylColors.ElevatedCard)
+                .border(0.8.dp, VinylColors.HairlineBorder, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Person,
+                contentDescription = null,
+                tint = VinylColors.Accent.copy(alpha = 0.42f),
+                modifier = Modifier.size(26.dp)
+            )
+            if (!artist.artworkUri.isNullOrBlank()) {
+                AsyncImage(
+                    model = artist.artworkUri,
+                    contentDescription = artist.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        Text(
+            text = artist.name,
+            style = MaterialTheme.typography.labelMedium,
+            color = VinylColors.Ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
@@ -540,9 +647,8 @@ private fun AlbumPages(albums: List<AlbumGroup>, modifier: Modifier, onOpen: (Al
     }
 }
 
-/** Plan A enhanced RecentTrack tile: retains v4.2.1 light rounded card + adds quick action overflow menu. */
 @Composable
-private fun RecentTrack(
+private fun DailyPickTrack(
     track: Track,
     isCurrent: Boolean,
     isFavorite: Boolean,
@@ -563,7 +669,7 @@ private fun RecentTrack(
             .padding(start = 11.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CoverArtwork(track.artworkUri, contentDescription = null, size = 46.dp, cornerRadius = 23.dp)
+        CoverArtwork(track.artworkUri, contentDescription = null, size = 46.dp, cornerRadius = 15.dp)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(
                 text = track.title,
@@ -573,10 +679,21 @@ private fun RecentTrack(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = track.artist, style = MaterialTheme.typography.bodyMedium, color = VinylColors.TileSecondary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
+            Spacer(Modifier.height(3.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                QualityBadgePill(quality = track.qualityInfo, onLightSurface = true)
+                Text(
+                    text = "${track.artist} · ${track.album}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = VinylColors.TileSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+            }
         }
         if (isCurrent) {
             Text(
@@ -586,12 +703,6 @@ private fun RecentTrack(
                 modifier = Modifier
                     .background(Color(0xFFE7D1FF), CircleShape)
                     .padding(horizontal = 9.dp, vertical = 4.dp)
-            )
-        } else {
-            Text(
-                text = if (track.durationMs > 0) Track.formatDuration(track.durationMs).removePrefix("0") else "–:––",
-                style = MaterialTheme.typography.bodyMedium,
-                color = VinylColors.TileSecondary
             )
         }
         Box {

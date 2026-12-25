@@ -154,6 +154,42 @@ object TrackLibraryEngine {
         return pool.take(30)
     }
 
+    /**
+     * Picks up to [limit] daily recommended tracks from [library] seeded by [daySeed] and [batchOffset].
+     * Prioritizes tracks outside [recentKeys] and prefers distinct artists so each batch feels varied.
+     */
+    fun dailyRecommendations(
+        library: List<Track>,
+        recentKeys: List<String>,
+        daySeed: Long,
+        batchOffset: Int = 0,
+        limit: Int = 3
+    ): List<Track> {
+        if (library.isEmpty() || limit <= 0) return emptyList()
+        val recentlyPlayed = recentKeys.toHashSet()
+        val primary = library.filterNot { recentlyPlayed.isNotEmpty() && it.stableKey in recentlyPlayed }
+        val pool = (if (primary.size >= limit) primary else library).toMutableList()
+        val rng = kotlin.random.Random(daySeed * 31L + batchOffset.toLong() * 7919L + 17L)
+        pool.shuffle(rng)
+
+        val picked = ArrayList<Track>(limit)
+        val usedArtists = HashSet<String>(limit)
+        for (track in pool) {
+            if (picked.size >= limit) break
+            val artistKey = normalizeText(track.artist.ifBlank { "未知艺术家" })
+            if (usedArtists.add(artistKey)) {
+                picked.add(track)
+            }
+        }
+        if (picked.size < limit) {
+            for (track in pool) {
+                if (picked.size >= limit) break
+                if (track !in picked) picked.add(track)
+            }
+        }
+        return picked
+    }
+
     fun groupAlbums(tracks: List<Track>): List<AlbumGroup> {
         if (tracks.isEmpty()) return emptyList()
         return tracks.groupBy { track ->

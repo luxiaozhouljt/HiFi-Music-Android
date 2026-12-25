@@ -155,6 +155,7 @@ private fun XingXianApp(
     var subPage by rememberSaveable { mutableStateOf(SubPage.NONE) }
     var parentSubPage by rememberSaveable { mutableStateOf(SubPage.NONE) }
     var libraryInitialTab by rememberSaveable { mutableStateOf(LibraryViewTab.SONGS) }
+    var libraryInitialArtist by rememberSaveable { mutableStateOf<String?>(null) }
 
     var activePlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -165,6 +166,9 @@ private fun XingXianApp(
     }
 
     fun navigateBackSubPage() {
+        if (subPage == SubPage.LIBRARY) {
+            libraryInitialArtist = null
+        }
         subPage = parentSubPage
         parentSubPage = SubPage.NONE
     }
@@ -324,6 +328,7 @@ private fun XingXianApp(
                                             activeTab = tab
                                             subPage = SubPage.NONE
                                             parentSubPage = SubPage.NONE
+                                            libraryInitialArtist = null
                                             selectedAlbumKey = null
                                         }.heightIn(min = 48.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -353,7 +358,16 @@ private fun XingXianApp(
                         onAddToPlaylist = { trackToAddToPlaylist = it },
                         onCacheTracksOffline = viewModel::preCacheTracksOffline,
                         onOpenAlbum = { selectedAlbumKey = it.key },
-                        onOpenRecents = { openSubPage(SubPage.RECENTS) },
+                        onOpenArtist = { artistName ->
+                            libraryInitialTab = LibraryViewTab.ARTISTS
+                            libraryInitialArtist = artistName
+                            openSubPage(SubPage.LIBRARY)
+                        },
+                        onOpenAllArtists = {
+                            libraryInitialTab = LibraryViewTab.ARTISTS
+                            libraryInitialArtist = null
+                            openSubPage(SubPage.LIBRARY)
+                        },
                         onGoScanLocal = {
                             if (uiState.hasLocalPermission) {
                                 viewModel.scanLocalLibrary(showFeedback = true)
@@ -369,6 +383,7 @@ private fun XingXianApp(
                         resolvePlaylistTracks = viewModel::resolvePlaylistTracks,
                         onOpenLibraryTab = { tab ->
                             libraryInitialTab = tab
+                            libraryInitialArtist = null
                             openSubPage(SubPage.LIBRARY)
                         },
                         onOpenFavorites = { openSubPage(SubPage.FAVORITES) },
@@ -402,6 +417,7 @@ private fun XingXianApp(
                         SubPage.LIBRARY -> LibraryScreen(
                             uiState = uiState,
                             initialTab = libraryInitialTab,
+                            initialArtistDrill = libraryInitialArtist,
                             onBack = ::navigateBackSubPage,
                             onSelectTrack = ::selectTrack,
                             onPlayAll = { viewModel.playTracks(it) },
@@ -415,7 +431,6 @@ private fun XingXianApp(
                             },
                             onScanLocal = { viewModel.scanLocalLibrary(showFeedback = true) },
                             onSyncRemote = viewModel::syncAllRemoteServers,
-                            onShuffleRadio = viewModel::startShuffleRadio,
                             onGoRemoteServers = { openSubPage(SubPage.REMOTE_SERVERS, returnTo = SubPage.LIBRARY) }
                         )
 
