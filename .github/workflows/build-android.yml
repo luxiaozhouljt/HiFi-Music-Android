@@ -100,7 +100,12 @@ jobs:
           "$APKSIGNER" verify --verbose --print-certs "$OUT_APK" | tee "$RUNNER_TEMP/apk-signature.txt"
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             # Keep published APKs upgrade-compatible with the v4.1.0 release.
-            grep -Fxq 'Signer #1 certificate SHA-256 digest: 9b6ea432cd6f14fc0ff7c47644990fed80f931f532b037c00939bb2a0f7957ad' "$RUNNER_TEMP/apk-signature.txt"
+            EXPECTED_CERT="9b6ea432cd6f14fc0ff7c47644990fed80f931f532b037c00939bb2a0f7957ad"
+            ACTUAL_CERT="$(awk '/certificate SHA-256 digest:/ {print tolower($NF)}' "$RUNNER_TEMP/apk-signature.txt" | sort -u)"
+            if [[ "$ACTUAL_CERT" != "$EXPECTED_CERT" ]]; then
+              echo "::error::APK signing certificate does not match the published release."
+              exit 1
+            fi
           fi
 
           (cd dist && sha256sum "$(basename "$OUT_APK")" > "$(basename "$OUT_APK").sha256")
