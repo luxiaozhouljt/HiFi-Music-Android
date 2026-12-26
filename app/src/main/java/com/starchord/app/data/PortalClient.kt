@@ -315,6 +315,18 @@ object PortalClient {
         }
     }
 
+    fun clearStaleApkCache(context: Context) {
+        val updatesDir = File(context.cacheDir, "updates")
+        if (!updatesDir.isDirectory) return
+        updatesDir.listFiles()?.forEach { file ->
+            try {
+                file.delete()
+            } catch (_: Throwable) {
+                // Best-effort cleanup of stale installer cache
+            }
+        }
+    }
+
     fun canRequestPackageInstalls(context: Context): Boolean {
         return context.packageManager.canRequestPackageInstalls()
     }

@@ -434,6 +434,26 @@ object TrackLibraryEngine {
         return matched?.stableKey ?: rawKey
     }
 
+    /**
+     * Removes all local favorite keys belonging to [serverId] (both Navidrome key-prefix matches
+     * and any WebDAV/remote track keys from [serverTracks]) while preserving local and other-server hearts.
+     */
+    fun removeServerFavorites(
+        currentFavorites: Set<String>,
+        serverId: String,
+        serverTracks: List<Track>
+    ): Set<String> {
+        val navidromePrefix = "${TrackSourceType.NAVIDROME_SUBSONIC.name}:$serverId:"
+        val serverTrackKeys = serverTracks
+            .asSequence()
+            .filter { it.remoteServerId == serverId }
+            .map { it.stableKey }
+            .toSet()
+        return currentFavorites.filterNot { key ->
+            key.startsWith(navidromePrefix) || key in serverTrackKeys
+        }.toSet()
+    }
+
     private data class ScoredTrack(val track: Track, val score: Int)
 }
 

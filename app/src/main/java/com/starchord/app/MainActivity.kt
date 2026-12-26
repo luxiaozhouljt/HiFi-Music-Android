@@ -17,8 +17,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -84,6 +86,7 @@ import com.starchord.app.core.model.Track
 import com.starchord.app.data.LocalMusicScanner
 import com.starchord.app.data.PortalClient
 import com.starchord.app.player.PlaybackServiceBridge
+import com.starchord.app.ui.components.LaunchSplashOverlay
 import com.starchord.app.ui.components.MiniPlayerBar
 import com.starchord.app.ui.screens.AboutScreen
 import com.starchord.app.ui.screens.AlbumDetailScreen
@@ -117,8 +120,7 @@ class MainActivity : ComponentActivity() {
     private val musicViewModel: MusicViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        val splashScreen = installSplashScreen()
-        splashScreen.setKeepOnScreenCondition { musicViewModel.uiState.value.isInitializing }
+        installSplashScreen()
         super.onCreate(savedInstanceState)
 
         enableEdgeToEdge(
@@ -699,6 +701,17 @@ private fun StarChordApp(
                     )
                 }
             }
+        }
+
+        AnimatedVisibility(
+            visible = uiState.showLaunchSplash,
+            enter = fadeIn(tween(0)),
+            exit = fadeOut(tween(340)) + scaleOut(targetScale = 1.03f, animationSpec = tween(340))
+        ) {
+            LaunchSplashOverlay(
+                isInitializing = uiState.isInitializing,
+                onFinished = viewModel::dismissLaunchSplash
+            )
         }
     }
 

@@ -41,8 +41,8 @@ android {
         applicationId = "com.starchord.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "4.8.0"
+        versionCode = 24
+        versionName = "4.9.0"
 
         val portalBaseUrl = (project.findProperty("starchord.portalBaseUrl") as? String
             ?: System.getenv("STARCHORD_PORTAL_BASE_URL")

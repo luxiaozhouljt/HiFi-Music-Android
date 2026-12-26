@@ -363,4 +363,36 @@ class TrackLibraryAndGuardTest {
             merged
         )
     }
+
+    @Test
+    fun `removeServerFavorites clears target server hearts without touching local or other servers`() {
+        val webdavTrack = Track(
+            id = "dav_srv1_1",
+            title = "Remote Track",
+            artist = "Artist",
+            album = "Album",
+            uri = "https://nas.local/a.flac",
+            sourceType = TrackSourceType.WEBDAV,
+            remoteServerId = "srv1"
+        )
+        val existing = setOf(
+            "LOCAL_MEDIA_STORE:ms_1:abcdef",
+            "NAVIDROME_SUBSONIC:srv1:song_a",
+            "NAVIDROME_SUBSONIC:srv1:song_b",
+            webdavTrack.stableKey,
+            "NAVIDROME_SUBSONIC:srv2:other_song"
+        )
+        val remaining = TrackLibraryEngine.removeServerFavorites(
+            currentFavorites = existing,
+            serverId = "srv1",
+            serverTracks = listOf(webdavTrack)
+        )
+        assertEquals(
+            setOf(
+                "LOCAL_MEDIA_STORE:ms_1:abcdef",
+                "NAVIDROME_SUBSONIC:srv2:other_song"
+            ),
+            remaining
+        )
+    }
 }

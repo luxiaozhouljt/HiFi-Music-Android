@@ -118,6 +118,7 @@ data class AppUpdateUiState(
 
 data class MusicUiState(
     val isInitializing: Boolean = true,
+    val showLaunchSplash: Boolean = true,
     val localTracks: List<Track> = emptyList(),
     val remoteTracks: List<Track> = emptyList(),
     val importedTracks: List<Track> = emptyList(),
@@ -510,8 +511,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
 
-                // Defer disk cache cleanup & stats scan so cold startup stays fast and glitch-free
+                // Defer disk cache cleanup, stale APK cleanup & stats scan so cold startup stays fast and glitch-free
                 launch {
+                    withContext(Dispatchers.IO) {
+                        PortalClient.clearStaleApkCache(app)
+                    }
                     val cachedKeys = withContext(Dispatchers.IO) {
                         AudioCacheHolder.purgeUnrequestedAudioCache(app, migratedOfflineKeys)
                         AudioCacheHolder.findCachedTrackKeys(app, _uiState.value.allTracks, migratedOfflineKeys)
@@ -672,18 +676,32 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun dismissLaunchSplash() {
+        _uiState.update { if (it.showLaunchSplash) it.copy(showLaunchSplash = false) else it }
+    }
+
     fun deleteRemoteServer(serverId: String) {
         viewModelScope.launch {
-            val updatedServers = _uiState.value.remoteServers.filterNot { it.id == serverId }
-            val remainingRemoteTracks = _uiState.value.remoteTracks.filterNot { it.remoteServerId == serverId }
+            val state = _uiState.value
+            val updatedServers = state.remoteServers.filterNot { it.id == serverId }
+            val removedServerTracks = state.remoteTracks.filter { it.remoteServerId == serverId }
+            val remainingRemoteTracks = state.remoteTracks.filterNot { it.remoteServerId == serverId }
+            val cleanedFavorites = TrackLibraryEngine.removeServerFavorites(
+                currentFavorites = state.favoriteKeys,
+                serverId = serverId,
+                serverTracks = removedServerTracks
+            )
             RemoteAuthRegistry.updateServers(updatedServers)
 
             stateRepo.saveRemoteCatalog(remainingRemoteTracks)
-            mutateAndSaveLightState { it.copy(remoteServers = updatedServers) }
+            mutateAndSaveLightState {
+                it.copy(remoteServers = updatedServers, favoriteKeys = cleanedFavorites)
+            }
 
             rebuildCombinedLibrary(
                 newRemoteTracks = remainingRemoteTracks,
                 newServers = updatedServers,
+                newFavoriteKeys = cleanedFavorites,
                 message = "已移除远程曲库服务器"
             )
         }
@@ -1789,6 +1807,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 val existing = _uiState.value.managedCloudServer
+                val switchedAccount = existing != null && !existing.username.equals(username, ignoreCase = true)
                 val candidate = (existing ?: RemoteServerConfig(
                     id = PortalProtocol.BUILTIN_CLOUD_SERVER_ID,
                     name = cfg.libraryName,
@@ -1810,6 +1829,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 if (!test.ok) {
                     onResult(false, test.detail)
                     return@launch
+                }
+
+                if (switchedAccount) {
+                    val curState = _uiState.value
+                    val cleanedFavs = TrackLibraryEngine.removeServerFavorites(
+                        currentFavorites = curState.favoriteKeys,
+                        serverId = candidate.id,
+                        serverTracks = curState.remoteTracks
+                    )
+                    mutateAndSaveLightState { it.copy(favoriteKeys = cleanedFavs) }
+                    _uiState.update { it.copy(favoriteKeys = cleanedFavs) }
                 }
 
                 _uiState.update { it.copy(serverStatuses = it.serverStatuses + (candidate.id to test)) }
@@ -1901,6 +1931,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     enabled = true,
                     isManagedCloud = true
                 )
+                if (existing != null && !existing.username.equals(reg.username, ignoreCase = true)) {
+                    val curState = _uiState.value
+                    val cleanedFavs = TrackLibraryEngine.removeServerFavorites(
+                        currentFavorites = curState.favoriteKeys,
+                        serverId = server.id,
+                        serverTracks = curState.remoteTracks
+                    )
+                    mutateAndSaveLightState { it.copy(favoriteKeys = cleanedFavs) }
+                    _uiState.update { it.copy(favoriteKeys = cleanedFavs) }
+                }
                 saveRemoteServer(
                     config = server,
                     autoSync = true,
