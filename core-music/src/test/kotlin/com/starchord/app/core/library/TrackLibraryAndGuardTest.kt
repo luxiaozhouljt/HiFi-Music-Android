@@ -244,6 +244,12 @@ class TrackLibraryAndGuardTest {
         // Unrelated local key remains untouched
         val localKey = "LOCAL_MEDIA_STORE:ms_99:112233445566"
         assertEquals(localKey, TrackLibraryEngine.migrateLegacyTrackKey(localKey, listOf(track)))
+
+        // Pre-indexed O(1) migrator yields identical results for legacy, current, and local keys
+        val migrator = TrackLibraryEngine.LegacyTrackKeyMigrator(listOf(track))
+        assertEquals("NAVIDROME_SUBSONIC:srv1:42", migrator.migrate("NAVIDROME_SUBSONIC:sub_srv1_42:a1b2c3d4e5f6"))
+        assertEquals("NAVIDROME_SUBSONIC:srv1:42", migrator.migrate("NAVIDROME_SUBSONIC:srv1:42"))
+        assertEquals(localKey, migrator.migrate(localKey))
     }
 
     @Test

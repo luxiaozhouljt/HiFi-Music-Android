@@ -56,7 +56,23 @@ object SubsonicProtocol {
 
     private const val API_VERSION = "1.16.1"
     private const val CLIENT_NAME = "StarChord"
+    const val FOREGROUND_POLL_IDLE_MS = 180_000L
+    const val FOREGROUND_POLL_SCANNING_MS = 10_000L
+    const val FOREGROUND_POLL_MAX_BACKOFF_MS = 600_000L
     private val secureRandom = SecureRandom()
+
+    /**
+     * Adaptive foreground poll cadence for Navidrome `getScanStatus.view`:
+     * - While Navidrome is actively scanning new files, poll every 10s to pick up completion quickly.
+     * - Otherwise idle at 3 minutes, backing off exponentially (6m -> 10m) on consecutive probe failures.
+     */
+    fun nextForegroundPollDelayMs(anyScanning: Boolean, consecutiveFailures: Int): Long {
+        if (anyScanning) return FOREGROUND_POLL_SCANNING_MS
+        if (consecutiveFailures <= 0) return FOREGROUND_POLL_IDLE_MS
+        val shift = (consecutiveFailures - 1).coerceIn(0, 4)
+        val backedOff = FOREGROUND_POLL_IDLE_MS * (2L shl shift)
+        return backedOff.coerceAtMost(FOREGROUND_POLL_MAX_BACKOFF_MS)
+    }
 
     private val json = Json {
         ignoreUnknownKeys = true

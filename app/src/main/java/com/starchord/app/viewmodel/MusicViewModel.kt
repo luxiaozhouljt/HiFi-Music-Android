@@ -39,6 +39,7 @@ import com.starchord.app.core.portal.AppReleaseInfo
 import com.starchord.app.core.portal.CloudPortalConfig
 import com.starchord.app.core.portal.PortalProtocol
 import com.starchord.app.core.queue.PlaybackQueueEngine
+import com.starchord.app.core.remote.SubsonicProtocol
 import com.starchord.app.core.text.MojibakeRepair
 import com.starchord.app.data.FeedbackCategory
 import com.starchord.app.data.FeedbackClient
@@ -223,13 +224,25 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var lastForegroundProbeAtMs = 0L
     private var lastStarredPollAtMs = 0L
     private var lastWebDavPollAtMs = 0L
+    private var lastLocalFavoriteEditAtMs = 0L
+    private var isAppInForeground = false
+    private var consecutiveProbeFailures = 0
     private var dismissedUpdateVersionCodeInSession = 0
     private val lastObservedScanVersions = ConcurrentHashMap<String, String>()
+    private val activeSyncServerIds = ConcurrentHashMap.newKeySet<String>()
     private var queueOnWifi: Boolean? = null
     private val connectivity = app.getSystemService(ConnectivityManager::class.java)
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            viewModelScope.launch { refreshQueuedQuality() }
+            viewModelScope.launch {
+                refreshQueuedQuality()
+                if (isAppInForeground && !_uiState.value.isInitializing &&
+                    (System.currentTimeMillis() - lastForegroundProbeAtMs) >= NETWORK_RECOVER_PROBE_COOLDOWN_MS
+                ) {
+                    consecutiveProbeFailures = 0
+                    pollRemoteServersLightweight(forceStarred = false)
+                }
+            }
         }
 
         override fun onLost(network: Network) {
@@ -368,7 +381,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private fun initializeAppAndPlayer() {
         viewModelScope.launch {
             try {
-                val saved = stateRepo.load()
+                val loaded = stateRepo.loadWithMeta()
+                val saved = loaded.state
                 AudioCacheHolder.configureCacheLimit(saved.offlineCacheLimit)
                 RemoteAuthRegistry.updateServers(saved.remoteServers)
 
@@ -381,103 +395,121 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 PlaybackServiceBridge.setStereoBalance(saved.stereoBalance)
 
-                val restoredImported = saved.playlists.flatMap { it.importedTracks }.map(::repairTrackMetadata)
-                val restoredRemoteRaw = saved.remoteTracksCache
-                val restoredRemote = restoredRemoteRaw.map(::repairTrackMetadata)
-                val repairedRemoteCatalog = restoredRemote != restoredRemoteRaw
-                val merged = TrackLibraryEngine.deduplicate(restoredRemote + restoredImported)
-
-                // Migrate any pre-v4.0.2 salted Navidrome keys cleanly so existing user data survives upgrade
-                val migratedFavs = saved.favoriteKeys
-                    .map { TrackLibraryEngine.migrateLegacyTrackKey(it, merged) }
-                    .toSet()
-                val migratedRecents = saved.recentTrackKeys
-                    .map { TrackLibraryEngine.migrateLegacyTrackKey(it, merged) }
-                    .distinct()
-                val migratedOfflineKeys = saved.explicitOfflineTrackKeys
-                    .map { TrackLibraryEngine.migrateLegacyTrackKey(it, merged) }
-                    .toSet()
-                val migratedPlaylists = saved.playlists.map { pl ->
-                    pl.copy(
-                        trackKeys = pl.trackKeys
-                            .map { TrackLibraryEngine.migrateLegacyTrackKey(it, merged) }
-                            .distinct()
-                    )
-                }
-                val migratedLyrics = saved.customLyricsByTrackKey.entries.associate { (k, v) ->
-                    TrackLibraryEngine.migrateLegacyTrackKey(k, merged) to v
-                }
-                val migratedCurrentKey = saved.currentTrackKey?.let {
-                    TrackLibraryEngine.migrateLegacyTrackKey(it, merged)
-                }
-
-                // Reconstruct persisted playback queue from compact queueTrackKeys + fallback local tracks
-                val lookupByKey = (merged + saved.queueTracks).associateBy { it.stableKey }
-                val initialQueueTracks = if (saved.queueTrackKeys.isNotEmpty()) {
-                    saved.queueTrackKeys
-                        .map { TrackLibraryEngine.migrateLegacyTrackKey(it, merged) }
-                        .mapNotNull { lookupByKey[it] }
-                } else {
-                    saved.queueTracks
-                }
-
-                val migratedState = saved.copy(
-                    favoriteKeys = migratedFavs,
-                    recentTrackKeys = migratedRecents,
-                    explicitOfflineTrackKeys = migratedOfflineKeys,
-                    playlists = migratedPlaylists,
-                    customLyricsByTrackKey = migratedLyrics,
-                    currentTrackKey = migratedCurrentKey,
-                    remoteTracksCache = emptyList()
+                data class StartupPreparedState(
+                    val restoredRemote: List<Track>,
+                    val restoredImported: List<Track>,
+                    val merged: List<Track>,
+                    val repairedRemoteCatalog: Boolean,
+                    val legacyKeysMigrated: Boolean,
+                    val migratedFavs: Set<String>,
+                    val migratedRecents: List<String>,
+                    val migratedOfflineKeys: Set<String>,
+                    val migratedPlaylists: List<UserPlaylist>,
+                    val migratedState: PersistedAppState,
+                    val initialQueue: QueueState,
+                    val trackMap: Map<String, Track>,
+                    val albums: List<AlbumGroup>,
+                    val artists: List<ArtistGroup>,
+                    val favTracks: List<Track>,
+                    val recentTracks: List<Track>,
+                    val dailyPicks: List<Track>
                 )
-                persistedCache = migratedState
 
-                if (saved.remoteTracksCache.isNotEmpty() || repairedRemoteCatalog) {
-                    // Ensure split v3 files are populated on first launch after upgrade or mojibake repair
-                    launch {
-                        runCatching { stateRepo.saveRemoteCatalog(restoredRemote) }
-                        runCatching { stateRepo.saveLightState(migratedState) }
+                // Run all mojibake repair, dedup, O(1) key migration, grouping & recommendation work off the main thread
+                val prepared = withContext(Dispatchers.Default) {
+                    val restoredImported = saved.playlists.flatMap { it.importedTracks }.map(::repairTrackMetadata)
+                    val restoredRemoteRaw = saved.remoteTracksCache
+                    val restoredRemote = restoredRemoteRaw.map(::repairTrackMetadata)
+                    val repairedRemoteCatalog = restoredRemote != restoredRemoteRaw
+                    val merged = TrackLibraryEngine.deduplicate(restoredRemote + restoredImported)
+
+                    val migrator = TrackLibraryEngine.LegacyTrackKeyMigrator(merged)
+                    val migratedFavs = saved.favoriteKeys.map(migrator::migrate).toSet()
+                    val migratedRecents = saved.recentTrackKeys.map(migrator::migrate).distinct()
+                    val migratedOfflineKeys = saved.explicitOfflineTrackKeys.map(migrator::migrate).toSet()
+                    val migratedPlaylists = saved.playlists.map { pl ->
+                        pl.copy(trackKeys = pl.trackKeys.map(migrator::migrate).distinct())
                     }
-                }
+                    val migratedLyrics = saved.customLyricsByTrackKey.entries.associate { (k, v) ->
+                        migrator.migrate(k) to v
+                    }
+                    val migratedCurrentKey = saved.currentTrackKey?.let(migrator::migrate)
 
-                val startIdx = migratedCurrentKey?.let { savedKey ->
-                    initialQueueTracks.indexOfFirst { it.stableKey == savedKey }.takeIf { it >= 0 }
-                } ?: 0
+                    val legacyKeysMigrated = migratedFavs != saved.favoriteKeys ||
+                        migratedRecents != saved.recentTrackKeys ||
+                        migratedOfflineKeys != saved.explicitOfflineTrackKeys ||
+                        migratedPlaylists != saved.playlists ||
+                        migratedLyrics != saved.customLyricsByTrackKey ||
+                        migratedCurrentKey != saved.currentTrackKey
 
-                val initialQueue = if (initialQueueTracks.isNotEmpty()) {
-                    queueEngine.setQueue(initialQueueTracks, startIndex = startIdx, mode = saved.playbackMode)
-                } else {
-                    QueueState(mode = saved.playbackMode)
-                }
+                    val lookupByKey = (merged + saved.queueTracks).associateBy { it.stableKey }
+                    val initialQueueTracks = if (saved.queueTrackKeys.isNotEmpty()) {
+                        saved.queueTrackKeys
+                            .map(migrator::migrate)
+                            .mapNotNull { lookupByKey[it] }
+                    } else {
+                        saved.queueTracks
+                    }
 
-                val initialPos = saved.lastPositionMs.coerceAtLeast(0L)
-                val initialDuration = initialQueue.currentTrack?.durationMs ?: 0L
-                val initialDerived = withContext(Dispatchers.Default) {
+                    val migratedState = saved.copy(
+                        favoriteKeys = migratedFavs,
+                        recentTrackKeys = migratedRecents,
+                        explicitOfflineTrackKeys = migratedOfflineKeys,
+                        playlists = migratedPlaylists,
+                        customLyricsByTrackKey = migratedLyrics,
+                        currentTrackKey = migratedCurrentKey,
+                        remoteTracksCache = emptyList()
+                    )
+
+                    val startIdx = migratedCurrentKey?.let { savedKey ->
+                        initialQueueTracks.indexOfFirst { it.stableKey == savedKey }.takeIf { it >= 0 }
+                    } ?: 0
+
+                    val initialQueue = if (initialQueueTracks.isNotEmpty()) {
+                        queueEngine.setQueue(initialQueueTracks, startIndex = startIdx, mode = saved.playbackMode)
+                    } else {
+                        QueueState(mode = saved.playbackMode)
+                    }
+
                     val map = merged.associateBy { it.stableKey }
                     val albs = TrackLibraryEngine.groupAlbums(merged)
                     val arts = TrackLibraryEngine.groupArtists(merged)
                     val favs = merged.filter { it.stableKey in migratedFavs }
                     val recs = migratedRecents.mapNotNull { map[it] }
-                    listOf(map, albs, arts, favs, recs)
+                    val picks = resolveOrBuildDailyPicks(
+                        merged = merged,
+                        trackMap = map,
+                        recentKeys = migratedRecents,
+                        favoriteKeys = migratedFavs,
+                        playlists = migratedPlaylists,
+                        forceRefresh = false
+                    )
+
+                    StartupPreparedState(
+                        restoredRemote = restoredRemote,
+                        restoredImported = restoredImported,
+                        merged = merged,
+                        repairedRemoteCatalog = repairedRemoteCatalog,
+                        legacyKeysMigrated = legacyKeysMigrated,
+                        migratedFavs = migratedFavs,
+                        migratedRecents = migratedRecents,
+                        migratedOfflineKeys = migratedOfflineKeys,
+                        migratedPlaylists = migratedPlaylists,
+                        migratedState = migratedState,
+                        initialQueue = initialQueue,
+                        trackMap = map,
+                        albums = albs,
+                        artists = arts,
+                        favTracks = favs,
+                        recentTracks = recs,
+                        dailyPicks = picks
+                    )
                 }
-                @Suppress("UNCHECKED_CAST")
-                val typedTrackMap = initialDerived[0] as Map<String, Track>
-                @Suppress("UNCHECKED_CAST")
-                val typedAlbums = initialDerived[1] as List<AlbumGroup>
-                @Suppress("UNCHECKED_CAST")
-                val typedArtists = initialDerived[2] as List<ArtistGroup>
-                @Suppress("UNCHECKED_CAST")
-                val typedFavTracks = initialDerived[3] as List<Track>
-                @Suppress("UNCHECKED_CAST")
-                val typedRecentTracks = initialDerived[4] as List<Track>
-                val initialDailyPicks = resolveOrBuildDailyPicks(
-                    merged = merged,
-                    trackMap = typedTrackMap,
-                    recentKeys = migratedRecents,
-                    favoriteKeys = migratedFavs,
-                    playlists = migratedPlaylists,
-                    forceRefresh = false
-                )
+
+                persistedCache = prepared.migratedState
+
+                val initialPos = saved.lastPositionMs.coerceAtLeast(0L)
+                val initialDuration = prepared.initialQueue.currentTrack?.durationMs ?: 0L
 
                 _playbackProgress.value = PlaybackProgressState(
                     positionMs = initialPos,
@@ -485,29 +517,29 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     networkBytesPerSec = 0L
                 )
 
-                // Publish restored library immediately so SplashScreen dismisses straight into the populated Discovery feed
+                // Publish restored library immediately so LaunchSplash fades out smoothly into the populated Discovery feed
                 _uiState.update {
                     it.copy(
                         isInitializing = false,
                         remoteServers = saved.remoteServers,
-                        remoteTracks = restoredRemote,
-                        importedTracks = restoredImported,
-                        allTracks = merged,
-                        trackByKey = typedTrackMap,
-                        albums = typedAlbums,
-                        artists = typedArtists,
-                        searchResults = merged,
-                        recentTrackKeys = migratedRecents,
-                        favoriteTracks = typedFavTracks,
-                        recentTracks = typedRecentTracks,
-                        dailyPicks = initialDailyPicks,
-                        queueState = initialQueue,
+                        remoteTracks = prepared.restoredRemote,
+                        importedTracks = prepared.restoredImported,
+                        allTracks = prepared.merged,
+                        trackByKey = prepared.trackMap,
+                        albums = prepared.albums,
+                        artists = prepared.artists,
+                        searchResults = prepared.merged,
+                        recentTrackKeys = prepared.migratedRecents,
+                        favoriteTracks = prepared.favTracks,
+                        recentTracks = prepared.recentTracks,
+                        dailyPicks = prepared.dailyPicks,
+                        queueState = prepared.initialQueue,
                         playbackSpeed = saved.playbackSpeed.coerceIn(0.5f, 2.0f),
-                        favoriteKeys = migratedFavs,
-                        playlists = migratedPlaylists,
+                        favoriteKeys = prepared.migratedFavs,
+                        playlists = prepared.migratedPlaylists,
                         localMinDurationMs = saved.localMinDurationMs,
                         excludedFolders = saved.excludedFolders,
-                        cachedTrackKeys = migratedOfflineKeys,
+                        cachedTrackKeys = prepared.migratedOfflineKeys,
                         offlineCacheQuality = saved.offlineCacheQuality,
                         offlineCacheLimit = saved.offlineCacheLimit,
                         feedbackEndpointUrl = saved.feedbackEndpointUrl,
@@ -517,39 +549,56 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
 
-                // Defer disk cache cleanup, stale APK cleanup & stats scan so cold startup stays fast and glitch-free
+                // Persist split v3 files ONLY when genuinely migrating from v2, fixing mojibake, or migrating legacy keys
+                if (loaded.migratedFromLegacyV2 || prepared.repairedRemoteCatalog || prepared.legacyKeysMigrated) {
+                    launch {
+                        if (loaded.migratedFromLegacyV2 || prepared.repairedRemoteCatalog) {
+                            runCatching { stateRepo.saveRemoteCatalog(prepared.restoredRemote) }
+                        }
+                        runCatching { stateRepo.saveLightState(prepared.migratedState) }
+                    }
+                }
+
+                prepared.initialQueue.currentTrack?.let { loadLyricsFor(it) }
+
+                // Warm SimpleCache & in-memory cache key snapshot on IO BEFORE binding VinylPlaybackService
+                // so Service.onCreate() and syncQueueToController() never contend or block on the main thread.
                 launch {
+                    AudioCacheHolder.warmAndRefreshCompleteCacheKeyMap(app)
+                    connectMediaController(
+                        initialQueue = prepared.initialQueue,
+                        restorePositionMs = initialPos,
+                        restoreSpeed = saved.playbackSpeed.coerceAtLeast(0.5f).coerceAtMost(2.0f)
+                    )
+                }
+
+                // Lightweight ~300B release check after first frame; dialog stays gated behind !showLaunchSplash
+                launch {
+                    delay(350L)
+                    checkForAppUpdate(manual = false)
+                }
+
+                // Defer heavier disk cleanup, local scan, and initial silent remote sync until after the launch splash finishes
+                launch {
+                    delay(1_250L)
                     withContext(Dispatchers.IO) {
                         PortalClient.clearStaleApkCache(app)
+                        AudioCacheHolder.purgeUnrequestedAudioCache(app, prepared.migratedOfflineKeys)
                     }
                     val cachedKeys = withContext(Dispatchers.IO) {
-                        AudioCacheHolder.purgeUnrequestedAudioCache(app, migratedOfflineKeys)
-                        AudioCacheHolder.findCachedTrackKeys(app, _uiState.value.allTracks, migratedOfflineKeys)
+                        AudioCacheHolder.findCachedTrackKeys(app, _uiState.value.allTracks, prepared.migratedOfflineKeys)
                     }
                     _uiState.update { it.copy(cachedTrackKeys = cachedKeys) }
                     refreshCacheStats()
+
+                    if (LocalMusicScanner.hasAudioPermission(app)) {
+                        scanLocalLibrary(showFeedback = false)
+                    }
+                    if (saved.remoteServers.any { it.enabled }) {
+                        autoSyncRemoteServers(force = true)
+                    }
+                    refreshCloudPortalConfig(silent = true)
                 }
-
-                initialQueue.currentTrack?.let { loadLyricsFor(it) }
-
-                connectMediaController(
-                    initialQueue = initialQueue,
-                    restorePositionMs = initialPos,
-                    restoreSpeed = saved.playbackSpeed.coerceAtLeast(0.5f).coerceAtMost(2.0f)
-                )
-
-                if (LocalMusicScanner.hasAudioPermission(app)) {
-                    scanLocalLibrary(showFeedback = false)
-                }
-                if (saved.remoteServers.any { it.enabled }) {
-                    autoSyncRemoteServers(force = true)
-                }
-
-                // Refresh dynamic cloud library address & registration flags in background
-                refreshCloudPortalConfig(silent = true)
-
-                // Always check latest release silently on cold start; UI prompt waits for launch splash exit
-                checkForAppUpdate(manual = false)
             } finally {
                 _uiState.update { if (it.isInitializing) it.copy(isInitializing = false) else it }
             }
@@ -744,11 +793,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Runs lightweight foreground-only change detection (Navidrome `getScanStatus.view` every 20s
-     * and periodic `getStarred2.view` heart reconciliation) and cancels immediately when backgrounded
-     * so there is zero background battery or network drain.
+     * Event-driven, completely silent foreground change detector:
+     * - Probes `getScanStatus.view` (~150 bytes) on foreground resume (>= 30s cooldown) and network recovery.
+     * - Idles at 3 minutes while in foreground, automatically speeding up to 10s only while Navidrome reports
+     *   `scanning == true`, and backing off exponentially (6m -> 10m) on consecutive network errors.
+     * - Cancels immediately when backgrounded (zero background battery/network drain) and never shows toasts.
      */
     fun onAppForegroundChanged(inForeground: Boolean) {
+        isAppInForeground = inForeground
         if (!inForeground) {
             foregroundSyncJob?.cancel()
             foregroundSyncJob = null
@@ -768,24 +820,26 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
         foregroundSyncJob?.cancel()
         foregroundSyncJob = viewModelScope.launch {
+            var anyScanning = false
             if (!_uiState.value.isInitializing &&
                 (System.currentTimeMillis() - lastForegroundProbeAtMs) >= FOREGROUND_RESUME_PROBE_COOLDOWN_MS
             ) {
-                pollRemoteServersLightweight(forceStarred = true)
+                anyScanning = pollRemoteServersLightweight(forceStarred = true)
             }
             while (isActive) {
-                delay(FOREGROUND_POLL_INTERVAL_MS)
+                val delayMs = SubsonicProtocol.nextForegroundPollDelayMs(anyScanning, consecutiveProbeFailures)
+                delay(delayMs)
                 if (!_uiState.value.isInitializing) {
-                    pollRemoteServersLightweight(forceStarred = false)
+                    anyScanning = pollRemoteServersLightweight(forceStarred = false)
                 }
             }
         }
     }
 
-    private suspend fun pollRemoteServersLightweight(forceStarred: Boolean) {
+    private suspend fun pollRemoteServersLightweight(forceStarred: Boolean): Boolean {
         val state = _uiState.value
         val enabledServers = state.remoteServers.filter { it.enabled }
-        if (enabledServers.isEmpty()) return
+        if (enabledServers.isEmpty()) return false
 
         val now = System.currentTimeMillis()
         lastForegroundProbeAtMs = now
@@ -794,15 +848,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val webDavDue = (now - lastWebDavPollAtMs) >= WEBDAV_FOREGROUND_POLL_MS
         var polledStarred = false
         var polledWebDav = false
+        var anyScanning = false
+        var navidromeAttempted = false
+        var navidromeSucceeded = false
 
         for (server in enabledServers) {
-            if (server.id in _uiState.value.syncingServerIds) continue
+            if (server.id in activeSyncServerIds) continue
             when (server.type) {
                 RemoteServerType.NAVIDROME_SUBSONIC -> {
+                    navidromeAttempted = true
                     val scanStatus = RemoteLibraryClient.fetchNavidromeScanStatus(server)
                     if (scanStatus != null) {
+                        navidromeSucceeded = true
                         if (scanStatus.scanning) {
-                            // Server is mid-scan; wait for next tick so we sync the finished catalog.
+                            anyScanning = true
                             continue
                         }
                         val prevVersion = lastObservedScanVersions[server.id]
@@ -819,10 +878,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
 
-                    if (starredDue) {
+                    val withinFavoriteGrace = (System.currentTimeMillis() - lastLocalFavoriteEditAtMs) < LOCAL_FAVORITE_GRACE_MS
+                    if (starredDue && !withinFavoriteGrace) {
                         polledStarred = true
                         val starredIds = RemoteLibraryClient.fetchNavidromeStarredIds(server)
-                        if (starredIds != null) {
+                        if (starredIds != null &&
+                            (System.currentTimeMillis() - lastLocalFavoriteEditAtMs) >= LOCAL_FAVORITE_GRACE_MS
+                        ) {
                             val currentFavs = _uiState.value.favoriteKeys
                             val updatedFavs = TrackLibraryEngine.mergeServerStarredFavorites(
                                 currentFavorites = currentFavs,
@@ -846,13 +908,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        if (navidromeAttempted) {
+            consecutiveProbeFailures = if (navidromeSucceeded) 0 else (consecutiveProbeFailures + 1).coerceAtMost(8)
+        }
         if (polledStarred) lastStarredPollAtMs = now
         if (polledWebDav) lastWebDavPollAtMs = now
+        return anyScanning
     }
 
     fun syncRemoteServer(serverId: String, silent: Boolean = false) {
         val server = _uiState.value.remoteServers.firstOrNull { it.id == serverId } ?: return
-        if (silent && serverId in _uiState.value.syncingServerIds) return
+        if (silent && serverId in activeSyncServerIds) return
+        if (!silent && serverId in _uiState.value.syncingServerIds) return
+        activeSyncServerIds.add(serverId)
         lastAutoSyncAtMs = System.currentTimeMillis()
         val guard = remoteSyncGuards.getOrPut(serverId) { RequestSequenceGuard() }
         val token = guard.nextToken()
@@ -861,7 +929,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     isOnWifi = onWifi,
-                    syncingServerIds = it.syncingServerIds + serverId
+                    // Show visible syncing spinner/progress bar ONLY for explicit user-initiated syncs
+                    syncingServerIds = if (silent) it.syncingServerIds else it.syncingServerIds + serverId
                 )
             }
             try {
@@ -886,6 +955,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
                 if (scanBeforeSync != null && !scanBeforeSync.scanning) {
                     lastObservedScanVersions[serverId] = scanBeforeSync.catalogVersionKey
+                    consecutiveProbeFailures = 0
                 }
 
                 // Bidirectional Navidrome starred favorites pull: restore server-side hearts cleanly
@@ -901,7 +971,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
                 val currentFavs = _uiState.value.favoriteKeys
                 var mergedFavorites: Set<String>? = null
-                if (serverStarredIds != null) {
+                val allowStarredMerge = !silent ||
+                    (System.currentTimeMillis() - lastLocalFavoriteEditAtMs) >= LOCAL_FAVORITE_GRACE_MS
+                if (serverStarredIds != null && allowStarredMerge) {
                     val updatedFavs = TrackLibraryEngine.mergeServerStarredFavorites(
                         currentFavorites = currentFavs,
                         serverId = serverId,
@@ -914,8 +986,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 val prevServerTracks = _uiState.value.remoteTracks.filter { it.remoteServerId == serverId }
-                val prevKeys = prevServerTracks.map { it.stableKey }.toSet()
-                val addedCount = fetched.count { it.stableKey !in prevKeys }
                 val catalogChanged = TrackLibraryEngine.hasServerCatalogChanged(prevServerTracks, fetched)
 
                 if (silent && !catalogChanged && mergedFavorites == null) {
@@ -929,8 +999,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     stateRepo.saveRemoteCatalog(combinedRemote)
                 }
 
+                // Automatic/background syncs stay 100% quiet; only explicit manual syncs display a toast banner.
                 val syncSummary = when {
-                    silent -> if (addedCount > 0) "已自动同步：新增 $addedCount 首曲目" else null
+                    silent -> null
                     serverStarredIds != null && serverStarredIds.isNotEmpty() ->
                         "已同步「${server.name}」：${fetched.size} 首曲目 · ${serverStarredIds.size} 首红心"
                     else ->
@@ -949,7 +1020,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             } finally {
-                _uiState.update { it.copy(syncingServerIds = it.syncingServerIds - serverId) }
+                if (guard.isCurrent(token)) {
+                    activeSyncServerIds.remove(serverId)
+                }
+                if (!silent) {
+                    _uiState.update { it.copy(syncingServerIds = it.syncingServerIds - serverId) }
+                }
             }
         }
     }
@@ -1178,7 +1254,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val targetSec = (clamped / 1000L).toInt().coerceAtLeast(0)
             val newOffsetMs = targetSec * 1000L
             val onWifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
-            val completeCacheMap = AudioCacheHolder.buildCompleteCacheKeyMap(app)
+            val completeCacheMap = AudioCacheHolder.getCachedCompleteKeyMap()
             val offsetItem = buildMediaItem(
                 track = track,
                 servers = state.remoteServers,
@@ -1397,30 +1473,30 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     // ==================== Favorites & Playlists (Persist-First) ====================
 
     fun toggleFavorite(track: Track) {
-        viewModelScope.launch {
-            val currentFavs = _uiState.value.favoriteKeys.toMutableSet()
-            val added = if (track.stableKey in currentFavs) {
-                currentFavs.remove(track.stableKey)
+        lastLocalFavoriteEditAtMs = System.currentTimeMillis()
+        var added = false
+        var nextFavs: Set<String> = emptySet()
+        _uiState.update { cur ->
+            val mutable = cur.favoriteKeys.toMutableSet()
+            added = if (track.stableKey in mutable) {
+                mutable.remove(track.stableKey)
                 false
             } else {
-                currentFavs.add(track.stableKey)
+                mutable.add(track.stableKey)
                 true
             }
-            mutateAndSaveLightState { it.copy(favoriteKeys = currentFavs) }
-            val updatedFavTracks = withContext(Dispatchers.Default) {
-                _uiState.value.allTracks.filter { it.stableKey in currentFavs }
-            }
-            _uiState.update {
-                it.copy(
-                    favoriteKeys = currentFavs,
-                    favoriteTracks = updatedFavTracks,
-                    bannerMessage = if (added) "已收藏：${track.title}" else "已取消收藏"
-                )
-            }
+            nextFavs = mutable
+            val updatedFavTracks = cur.allTracks.filter { it.stableKey in mutable }
+            cur.copy(
+                favoriteKeys = mutable,
+                favoriteTracks = updatedFavTracks,
+                bannerMessage = if (added) "已收藏：${track.title}" else "已取消收藏"
+            )
+        }
+        viewModelScope.launch {
+            mutateAndSaveLightState { it.copy(favoriteKeys = nextFavs) }
             if (track.sourceType == TrackSourceType.NAVIDROME_SUBSONIC) {
-                launch {
-                    RemoteLibraryClient.syncFavoriteToServer(track, added, _uiState.value.remoteServers)
-                }
+                RemoteLibraryClient.syncFavoriteToServer(track, added, _uiState.value.remoteServers)
             }
         }
     }
@@ -2350,8 +2426,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             AudioCacheHolder.findCachedTrackKeys(app, merged, persistedCache.explicitOfflineTrackKeys)
         }
         val effectiveFavorites = newFavoriteKeys ?: _uiState.value.favoriteKeys
-        val updatedDailyPicks = withContext(Dispatchers.Default) {
-            resolveOrBuildDailyPicks(
+        val activeQuery = _uiState.value.searchQuery
+        val (updatedDailyPicks, precomputedSearch) = withContext(Dispatchers.Default) {
+            val picks = resolveOrBuildDailyPicks(
                 merged = merged,
                 trackMap = trackMap,
                 recentKeys = _uiState.value.recentTrackKeys,
@@ -2359,13 +2436,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 playlists = newPlaylists,
                 forceRefresh = false
             )
+            val search = if (activeQuery.isBlank()) merged else TrackLibraryEngine.search(merged, activeQuery)
+            picks to search
         }
         _uiState.update { cur ->
             val favKeys = newFavoriteKeys ?: cur.favoriteKeys
-            val refreshedSearch = if (cur.searchQuery.isBlank()) {
-                merged
-            } else {
-                TrackLibraryEngine.search(merged, cur.searchQuery)
+            val refreshedSearch = when {
+                cur.searchQuery == activeQuery -> precomputedSearch
+                cur.searchQuery.isBlank() -> merged
+                else -> cur.searchResults
             }
             val updatedFavs = merged.filter { it.stableKey in favKeys }
             val updatedRecents = cur.recentTrackKeys.mapNotNull { trackMap[it] }
@@ -2518,7 +2597,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val onWifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
                 _uiState.update { it.copy(isOnWifi = onWifi) }
                 val servers = _uiState.value.remoteServers
-                val completeCacheMap = AudioCacheHolder.buildCompleteCacheKeyMap(app)
+                val completeCacheMap = AudioCacheHolder.getCachedCompleteKeyMap()
 
                 val beforeItems = orderedTracks.subList(0, targetIndex)
                     .map { buildMediaItem(it, servers, onWifi, completeCacheMap) }
@@ -2559,7 +2638,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
         val (orderedTracks, targetIndex) = computeOrderedQueue(queue)
         val servers = _uiState.value.remoteServers
-        val completeCacheMap = AudioCacheHolder.buildCompleteCacheKeyMap(app)
+        val completeCacheMap = AudioCacheHolder.getCachedCompleteKeyMap()
         val safeStartMs = startPositionMs.coerceAtLeast(0L)
         val activeTrack = orderedTracks[targetIndex]
         val activeIsUncachedTranscode = activeTrack.sourceType == TrackSourceType.NAVIDROME_SUBSONIC &&
@@ -2643,9 +2722,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     playbackError = if (playbackState == Player.STATE_READY) null else it.playbackError
                 )
             }
-            if (playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED) {
-                refreshCacheStats()
-            }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -2667,7 +2743,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 updated.currentTrack?.let { loadLyricsFor(it) }
-                refreshCacheStats()
                 persistPlaybackContextAsync()
             }
         }
@@ -2742,9 +2817,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         private const val AUTO_SYNC_RESUME_COOLDOWN_MS = 60_000L
-        private const val FOREGROUND_POLL_INTERVAL_MS = 20_000L
-        private const val FOREGROUND_RESUME_PROBE_COOLDOWN_MS = 10_000L
-        private const val STARRED_POLL_INTERVAL_MS = 60_000L
-        private const val WEBDAV_FOREGROUND_POLL_MS = 180_000L
+        private const val FOREGROUND_RESUME_PROBE_COOLDOWN_MS = 30_000L
+        private const val NETWORK_RECOVER_PROBE_COOLDOWN_MS = 15_000L
+        private const val STARRED_POLL_INTERVAL_MS = 120_000L
+        private const val LOCAL_FAVORITE_GRACE_MS = 8_000L
+        private const val WEBDAV_FOREGROUND_POLL_MS = 300_000L
     }
 }

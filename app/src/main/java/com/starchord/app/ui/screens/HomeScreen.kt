@@ -127,7 +127,7 @@ fun HomeScreen(
     onGoScanLocal: () -> Unit,
     onGoRemoteServers: () -> Unit
 ) {
-    var searchActive by rememberSaveable { mutableStateOf(false) }
+    var searchActive by remember { mutableStateOf(false) }
     val showingSearch = searchActive || uiState.searchQuery.isNotBlank()
     val focusManager = LocalFocusManager.current
 

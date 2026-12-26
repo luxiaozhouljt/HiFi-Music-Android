@@ -388,4 +388,14 @@ class SubsonicProtocolTest {
         assertEquals(null, SubsonicProtocol.parseScanStatus(failedJson))
         assertEquals(null, SubsonicProtocol.parseScanStatus("not-json"))
     }
+
+    @Test
+    fun `computes adaptive foreground poll cadence with fast scanning check and capped exponential backoff`() {
+        assertEquals(SubsonicProtocol.FOREGROUND_POLL_SCANNING_MS, SubsonicProtocol.nextForegroundPollDelayMs(anyScanning = true, consecutiveFailures = 0))
+        assertEquals(SubsonicProtocol.FOREGROUND_POLL_SCANNING_MS, SubsonicProtocol.nextForegroundPollDelayMs(anyScanning = true, consecutiveFailures = 3))
+        assertEquals(SubsonicProtocol.FOREGROUND_POLL_IDLE_MS, SubsonicProtocol.nextForegroundPollDelayMs(anyScanning = false, consecutiveFailures = 0))
+        assertEquals(360_000L, SubsonicProtocol.nextForegroundPollDelayMs(anyScanning = false, consecutiveFailures = 1))
+        assertEquals(SubsonicProtocol.FOREGROUND_POLL_MAX_BACKOFF_MS, SubsonicProtocol.nextForegroundPollDelayMs(anyScanning = false, consecutiveFailures = 2))
+        assertEquals(SubsonicProtocol.FOREGROUND_POLL_MAX_BACKOFF_MS, SubsonicProtocol.nextForegroundPollDelayMs(anyScanning = false, consecutiveFailures = 9))
+    }
 }

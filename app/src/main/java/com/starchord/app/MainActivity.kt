@@ -236,8 +236,12 @@ private fun StarChordApp(
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsEnabled && !askedNotificationOnce) {
+    LaunchedEffect(uiState.showLaunchSplash) {
+        if (!uiState.showLaunchSplash &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !notificationsEnabled &&
+            !askedNotificationOnce
+        ) {
             askedNotificationOnce = true
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -369,6 +373,9 @@ private fun StarChordApp(
                                             interactionSource = remember { MutableInteractionSource() },
                                             indication = null
                                         ) {
+                                            if (tab != activeTab && uiState.searchQuery.isNotEmpty()) {
+                                                viewModel.updateSearchQuery("")
+                                            }
                                             activeTab = tab
                                             subPage = SubPage.NONE
                                             parentSubPage = SubPage.NONE

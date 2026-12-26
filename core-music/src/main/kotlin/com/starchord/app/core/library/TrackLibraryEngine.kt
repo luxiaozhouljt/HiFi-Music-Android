@@ -422,6 +422,35 @@ object TrackLibraryEngine {
     }
 
     /**
+     * Pre-indexed O(1) migrator for cold startup so migrating thousands of queue/playlist/favorite
+     * keys never performs O(K * N) linear scans across the track catalog.
+     */
+    class LegacyTrackKeyMigrator(tracks: List<Track>) {
+        private val existingKeys = HashSet<String>(tracks.size * 2)
+        private val navidromeLegacyPrefixToStable = HashMap<String, String>()
+
+        init {
+            val prefix = "${TrackSourceType.NAVIDROME_SUBSONIC.name}:"
+            for (track in tracks) {
+                existingKeys += track.stableKey
+                if (track.sourceType == TrackSourceType.NAVIDROME_SUBSONIC) {
+                    navidromeLegacyPrefixToStable.putIfAbsent("$prefix${track.id}:", track.stableKey)
+                }
+            }
+        }
+
+        fun migrate(rawKey: String): String {
+            if (rawKey in existingKeys) return rawKey
+            val legacyPrefix = "${TrackSourceType.NAVIDROME_SUBSONIC.name}:sub_"
+            if (!rawKey.startsWith(legacyPrefix)) return rawKey
+            val lastColon = rawKey.lastIndexOf(':')
+            if (lastColon <= legacyPrefix.length) return rawKey
+            val candidatePrefix = rawKey.substring(0, lastColon + 1)
+            return navidromeLegacyPrefixToStable[candidatePrefix] ?: rawKey
+        }
+    }
+
+    /**
      * Migrates pre-v4.0.2 salted Navidrome track keys (`NAVIDROME_SUBSONIC:sub_<srv>_<song>:<hash>`)
      * to the new deterministic `NAVIDROME_SUBSONIC:<srv>:<song>` key while preserving all other keys.
      */

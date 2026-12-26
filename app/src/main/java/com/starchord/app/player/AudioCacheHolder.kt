@@ -68,8 +68,19 @@ object AudioCacheHolder {
     @Volatile
     private var simpleCache: SimpleCache? = null
 
+    @Volatile
+    private var completeCacheKeyMapSnapshot: Map<String, String> = emptyMap()
+
     fun configureCacheLimit(policy: OfflineCacheLimitPolicy) {
         cacheEvictor.updateMaxBytes(policy.maxBytes)
+    }
+
+    /** O(1) lock-free memory snapshot safe for UI/Main-thread queue building and seeking. */
+    fun getCachedCompleteKeyMap(): Map<String, String> = completeCacheKeyMapSnapshot
+
+    /** Warms SimpleCache and refreshes the in-memory completed cache key index strictly on IO. */
+    suspend fun warmAndRefreshCompleteCacheKeyMap(context: Context): Map<String, String> = withContext(Dispatchers.IO) {
+        buildCompleteCacheKeyMap(context)
     }
 
     val sharedOkHttpClient: OkHttpClient by lazy {
@@ -98,13 +109,15 @@ object AudioCacheHolder {
     fun getAudioCacheDir(context: Context): File = File(context.cacheDir, "audio_cache")
     fun getImageCacheDir(context: Context): File = File(context.cacheDir, "image_cache")
 
-    @Synchronized
     fun getSimpleCache(context: Context): SimpleCache {
-        return simpleCache ?: run {
-            val dir = getAudioCacheDir(context.applicationContext).apply { mkdirs() }
-            val dbProvider = StandaloneDatabaseProvider(context.applicationContext)
-            SimpleCache(dir, cacheEvictor, dbProvider).also {
-                simpleCache = it
+        simpleCache?.let { return it }
+        return synchronized(this) {
+            simpleCache ?: run {
+                val dir = getAudioCacheDir(context.applicationContext).apply { mkdirs() }
+                val dbProvider = StandaloneDatabaseProvider(context.applicationContext)
+                SimpleCache(dir, cacheEvictor, dbProvider).also {
+                    simpleCache = it
+                }
             }
         }
     }
@@ -170,7 +183,10 @@ object AudioCacheHolder {
     fun buildCompleteCacheKeyMap(context: Context): Map<String, String> {
         val cache = runCatching { getSimpleCache(context) }.getOrNull() ?: return emptyMap()
         val allKeys = runCatching { cache.keys.toList() }.getOrDefault(emptyList())
-        if (allKeys.isEmpty()) return emptyMap()
+        if (allKeys.isEmpty()) {
+            completeCacheKeyMapSnapshot = emptyMap()
+            return emptyMap()
+        }
 
         val result = HashMap<String, String>()
         for (key in allKeys) {
@@ -188,6 +204,7 @@ object AudioCacheHolder {
                 result[baseKey] = key
             }
         }
+        completeCacheKeyMapSnapshot = result
         return result
     }
 
@@ -395,6 +412,7 @@ object AudioCacheHolder {
 
             if (ok && !cancelFlag.get()) {
                 succeeded++
+                completeCacheKeyMapSnapshot = completeCacheKeyMapSnapshot + (track.stableKey to streamSpec.cacheKey)
                 onTrackSucceeded(track)
             }
             // The next iteration reports its own title and index together, including after failures.
@@ -449,6 +467,7 @@ object AudioCacheHolder {
         matching.forEach { key ->
             runCatching { cache.removeResource(key) }
         }
+        completeCacheKeyMapSnapshot = completeCacheKeyMapSnapshot - track.stableKey
     }
 
     /**
@@ -473,6 +492,7 @@ object AudioCacheHolder {
                 runCatching { cache.removeResource(key) }
             }
         }
+        buildCompleteCacheKeyMap(context)
     }
 
     suspend fun computeCacheStats(context: Context): CacheStats = withContext(Dispatchers.IO) {
@@ -488,6 +508,7 @@ object AudioCacheHolder {
                 runCatching { cache.removeResource(key) }
             }
         }
+        completeCacheKeyMapSnapshot = emptyMap()
         clearCoverCache(context)
     }
 

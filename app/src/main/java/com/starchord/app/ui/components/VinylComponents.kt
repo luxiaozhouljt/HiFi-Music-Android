@@ -4,8 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
+import kotlin.math.abs
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -504,31 +504,44 @@ fun MiniPlayerBar(
             .clip(RoundedCornerShape(24.dp))
             .background(VinylColors.Dock)
             .pointerInput(track.stableKey) {
-                detectHorizontalDragGestures(
-                    onDragStart = { dragX = 0f },
+                var axis = 0 // 0 = undecided, 1 = horizontal, 2 = vertical
+                val slop = 10.dp.toPx()
+                val horizThreshold = 54.dp.toPx()
+                val vertThreshold = 34.dp.toPx()
+                detectDragGestures(
+                    onDragStart = {
+                        dragX = 0f
+                        dragY = 0f
+                        axis = 0
+                    },
+                    onDragCancel = {
+                        dragX = 0f
+                        dragY = 0f
+                        axis = 0
+                    },
                     onDragEnd = {
-                        if (dragX < -70f) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onSkipNext()
-                        } else if (dragX > 70f) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onSkipPrevious()
+                        if (axis == 1) {
+                            if (dragX < -horizThreshold) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onSkipNext()
+                            } else if (dragX > horizThreshold) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onSkipPrevious()
+                            }
+                        } else if (axis == 2 && dragY < -vertThreshold) {
+                            onExpand()
                         }
                         dragX = 0f
-                    },
-                    onDragCancel = { dragX = 0f },
-                    onHorizontalDrag = { _, delta -> dragX += delta }
-                )
-            }
-            .pointerInput(track.stableKey) {
-                detectVerticalDragGestures(
-                    onDragStart = { dragY = 0f },
-                    onDragEnd = {
-                        if (dragY < -50f) onExpand()
                         dragY = 0f
+                        axis = 0
                     },
-                    onDragCancel = { dragY = 0f },
-                    onVerticalDrag = { _, delta -> dragY += delta }
+                    onDrag = { _, dragAmount ->
+                        dragX += dragAmount.x
+                        dragY += dragAmount.y
+                        if (axis == 0 && (abs(dragX) > slop || abs(dragY) > slop)) {
+                            axis = if (abs(dragX) > abs(dragY)) 1 else 2
+                        }
+                    }
                 )
             }
             .clickable(onClick = onExpand)

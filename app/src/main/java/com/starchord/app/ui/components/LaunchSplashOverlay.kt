@@ -59,6 +59,8 @@ import kotlin.math.sin
 
 private const val MIN_SPLASH_MS = 950L
 private const val TAP_SKIP_READY_MS = 380L
+private const val FORCE_TAP_SKIP_MS = 1_200L
+private const val MAX_SPLASH_MS = 2_000L
 
 /**
  * Plan A: Vinyl Star-Track cold-launch splash overlay.
@@ -74,6 +76,7 @@ fun LaunchSplashOverlay(
     var entered by remember { mutableStateOf(false) }
     var minElapsed by remember { mutableStateOf(false) }
     var canTapSkip by remember { mutableStateOf(false) }
+    var forceTapSkip by remember { mutableStateOf(false) }
     var finishDispatched by remember { mutableStateOf(false) }
 
     fun finishOnce() {
@@ -89,6 +92,11 @@ fun LaunchSplashOverlay(
         canTapSkip = true
         delay(MIN_SPLASH_MS - TAP_SKIP_READY_MS)
         minElapsed = true
+        delay(FORCE_TAP_SKIP_MS - MIN_SPLASH_MS)
+        forceTapSkip = true
+        delay(MAX_SPLASH_MS - FORCE_TAP_SKIP_MS)
+        // Hard failsafe: never allow the launch overlay to block the app indefinitely.
+        finishOnce()
     }
 
     LaunchedEffect(minElapsed, isInitializing) {
@@ -158,7 +166,7 @@ fun LaunchSplashOverlay(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {
-                if (canTapSkip && !isInitializing) finishOnce()
+                if ((canTapSkip && !isInitializing) || forceTapSkip) finishOnce()
             }
     ) {
         // Soft obsidian-lavender nebula glow behind emblem

@@ -54,6 +54,11 @@ private data class RemoteCatalogCacheFile(
     val tracks: List<Track> = emptyList()
 )
 
+data class LoadedAppState(
+    val state: PersistedAppState,
+    val migratedFromLegacyV2: Boolean = false
+)
+
 /**
  * Atomic split disk persistence repository backed by [AtomicFile] in app internal storage:
  * - Light state (`starchord_state_v3.json`): playback progress, queue keys, EQ/balance, playlists, servers.
@@ -80,7 +85,9 @@ class AppStateRepository(context: Context) {
         prettyPrint = false
     }
 
-    suspend fun load(): PersistedAppState = withContext(Dispatchers.IO) {
+    suspend fun load(): PersistedAppState = loadWithMeta().state
+
+    suspend fun loadWithMeta(): LoadedAppState = withContext(Dispatchers.IO) {
         lightMutex.withLock {
             catalogMutex.withLock {
                 if (lightStateFile.exists()) {
@@ -89,7 +96,8 @@ class AppStateRepository(context: Context) {
                         json.decodeFromString<PersistedAppState>(bytes.toString(Charsets.UTF_8))
                     }.getOrDefault(PersistedAppState())
 
-                    val remoteCatalog = if (remoteCatalogFile.exists()) {
+                    val hasSeparateCatalog = remoteCatalogFile.exists()
+                    val remoteCatalog = if (hasSeparateCatalog) {
                         runCatching {
                             val bytes = catalogAtomic.readFully()
                             json.decodeFromString<RemoteCatalogCacheFile>(bytes.toString(Charsets.UTF_8)).tracks
@@ -97,8 +105,12 @@ class AppStateRepository(context: Context) {
                     } else {
                         light.remoteTracksCache
                     }
+                    val needsSplitWrite = !hasSeparateCatalog && light.remoteTracksCache.isNotEmpty()
                     cachedLightState = light.copy(remoteTracksCache = emptyList())
-                    return@withLock light.copy(remoteTracksCache = remoteCatalog)
+                    return@withLock LoadedAppState(
+                        state = light.copy(remoteTracksCache = remoteCatalog),
+                        migratedFromLegacyV2 = needsSplitWrite
+                    )
                 }
 
                 // Seamless migration from legacy v2 monolithic state file
@@ -108,10 +120,16 @@ class AppStateRepository(context: Context) {
                         json.decodeFromString<PersistedAppState>(bytes.toString(Charsets.UTF_8))
                     }.getOrDefault(PersistedAppState())
                     cachedLightState = migrated.copy(remoteTracksCache = emptyList())
-                    return@withLock migrated
+                    return@withLock LoadedAppState(
+                        state = migrated,
+                        migratedFromLegacyV2 = true
+                    )
                 }
 
-                PersistedAppState().also { cachedLightState = it }
+                LoadedAppState(
+                    state = PersistedAppState().also { cachedLightState = it },
+                    migratedFromLegacyV2 = false
+                )
             }
         }
     }
