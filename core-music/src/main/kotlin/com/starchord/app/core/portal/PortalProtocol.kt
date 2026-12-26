@@ -38,6 +38,7 @@ object PortalProtocol {
 
     const val BUILTIN_CLOUD_SERVER_ID = "starchord_cloud_default"
     const val UPDATE_CHECK_COOLDOWN_MS = 12L * 60L * 60L * 1000L
+    const val FOREGROUND_UPDATE_CHECK_COOLDOWN_MS = 30L * 60L * 1000L
 
     private val usernameRegex = Regex("^[A-Za-z0-9_.-]{3,32}$")
     private val reservedUsernames = setOf(
@@ -124,12 +125,13 @@ object PortalProtocol {
         release: AppReleaseInfo?,
         currentVersionCode: Int,
         skippedVersionCode: Int,
-        manualCheck: Boolean
+        manualCheck: Boolean,
+        dismissedInSessionVersionCode: Int = 0
     ): Boolean {
         if (!isUpdateAvailable(release, currentVersionCode)) return false
         val rel = release!!
         if (manualCheck || rel.forceUpdate) return true
-        return rel.versionCode > skippedVersionCode
+        return rel.versionCode > skippedVersionCode && rel.versionCode > dismissedInSessionVersionCode
     }
 
     fun shouldRunAutoUpdateCheck(

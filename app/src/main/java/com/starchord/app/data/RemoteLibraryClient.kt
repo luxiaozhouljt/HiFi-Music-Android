@@ -11,6 +11,7 @@ import com.starchord.app.core.model.RemoteServerType
 import com.starchord.app.core.model.Track
 import com.starchord.app.core.model.TrackSourceType
 import com.starchord.app.core.remote.SubsonicProtocol
+import com.starchord.app.core.remote.SubsonicScanStatus
 import com.starchord.app.core.remote.WebDavProtocol
 import com.starchord.app.player.AudioCacheHolder
 import kotlinx.coroutines.Dispatchers
@@ -352,6 +353,13 @@ object RemoteLibraryClient {
         }
 
         ParsedLyrics()
+    }
+
+    suspend fun fetchNavidromeScanStatus(server: RemoteServerConfig): SubsonicScanStatus? = withContext(Dispatchers.IO) {
+        if (!server.enabled || server.type != RemoteServerType.NAVIDROME_SUBSONIC) return@withContext null
+        val url = SubsonicProtocol.buildEndpointUrl(server, "getScanStatus.view")
+        val body = executeGetString(url) ?: return@withContext null
+        SubsonicProtocol.parseScanStatus(body)
     }
 
     suspend fun fetchNavidromeStarredIds(server: RemoteServerConfig): Set<String>? = withContext(Dispatchers.IO) {

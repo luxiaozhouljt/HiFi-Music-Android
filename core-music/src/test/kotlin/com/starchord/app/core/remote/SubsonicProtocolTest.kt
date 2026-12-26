@@ -356,4 +356,36 @@ class SubsonicProtocolTest {
         assertEquals("周杰伦", repaired.artist)
         assertEquals("跨时代", repaired.album)
     }
+
+    @Test
+    fun `parses Navidrome getScanStatus snapshot and rejects failed or malformed payloads`() {
+        val okJson = """
+            {
+              "subsonic-response": {
+                "status": "ok",
+                "scanStatus": {
+                  "scanning": false,
+                  "count": 412,
+                  "folderCount": 38,
+                  "lastScan": "2026-12-26T02:15:00Z"
+                }
+              }
+            }
+        """.trimIndent()
+        val parsed = SubsonicProtocol.parseScanStatus(okJson)
+        assertEquals(false, parsed?.scanning)
+        assertEquals(412, parsed?.count)
+        assertEquals(38, parsed?.folderCount)
+        assertEquals("2026-12-26T02:15:00Z", parsed?.lastScan)
+        assertEquals("412|38|2026-12-26T02:15:00Z", parsed?.catalogVersionKey)
+
+        val scanningJson = """{"subsonic-response":{"status":"ok","scanStatus":{"scanning":true,"count":415}}}"""
+        val scanning = SubsonicProtocol.parseScanStatus(scanningJson)
+        assertEquals(true, scanning?.scanning)
+        assertEquals(415, scanning?.count)
+
+        val failedJson = """{"subsonic-response":{"status":"failed","error":{"code":40,"message":"Auth error"}}}"""
+        assertEquals(null, SubsonicProtocol.parseScanStatus(failedJson))
+        assertEquals(null, SubsonicProtocol.parseScanStatus("not-json"))
+    }
 }

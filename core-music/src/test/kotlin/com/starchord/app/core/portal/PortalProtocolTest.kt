@@ -78,6 +78,36 @@ class PortalProtocolTest {
                 manualCheck = false
             )
         )
+
+        // Dismissed in current session suppresses automatic re-prompt for same version,
+        // while a newer release or manual check still prompts
+        assertFalse(
+            PortalProtocol.shouldPromptUpdate(
+                release = release,
+                currentVersionCode = 20,
+                skippedVersionCode = 0,
+                manualCheck = false,
+                dismissedInSessionVersionCode = 21
+            )
+        )
+        assertTrue(
+            PortalProtocol.shouldPromptUpdate(
+                release = release.copy(versionCode = 22, versionName = "4.7.2"),
+                currentVersionCode = 20,
+                skippedVersionCode = 0,
+                manualCheck = false,
+                dismissedInSessionVersionCode = 21
+            )
+        )
+        assertTrue(
+            PortalProtocol.shouldPromptUpdate(
+                release = release,
+                currentVersionCode = 20,
+                skippedVersionCode = 0,
+                manualCheck = true,
+                dismissedInSessionVersionCode = 21
+            )
+        )
     }
 
     @Test

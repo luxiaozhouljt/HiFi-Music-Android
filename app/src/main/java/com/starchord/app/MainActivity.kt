@@ -202,12 +202,15 @@ private fun StarChordApp(
     var showScanFilterDialog by remember { mutableStateOf(false) }
     var trackToAddToPlaylist by remember { mutableStateOf<Track?>(null) }
 
-    fun selectTrack(tracks: List<Track>, index: Int) {
+    fun selectTrack(tracks: List<Track>, index: Int, openPlayer: Boolean = false) {
         val target = tracks.getOrNull(index) ?: return
         if (viewModel.resumeIfCurrent(target)) {
             showNowPlaying = true
         } else {
             viewModel.playTracks(tracks, index)
+            if (openPlayer) {
+                showNowPlaying = true
+            }
         }
     }
 
@@ -242,18 +245,27 @@ private fun StarChordApp(
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                val nowEnabled = hasNotificationPermission(context)
-                notificationsEnabled = nowEnabled
-                if (nowEnabled) {
-                    PlaybackServiceBridge.requestNotificationRefresh()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    val nowEnabled = hasNotificationPermission(context)
+                    notificationsEnabled = nowEnabled
+                    if (nowEnabled) {
+                        PlaybackServiceBridge.requestNotificationRefresh()
+                    }
+                    viewModel.ensureDailyPicksForToday()
+                    viewModel.onAppForegroundChanged(true)
                 }
-                viewModel.ensureDailyPicksForToday()
-                viewModel.autoSyncRemoteServers(force = false)
+                Lifecycle.Event.ON_PAUSE -> {
+                    viewModel.onAppForegroundChanged(false)
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            viewModel.onAppForegroundChanged(false)
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     fun openNotificationSettings() {
@@ -396,8 +408,10 @@ private fun StarChordApp(
                 when (activeTab) {
                     RootTab.DISCOVER -> HomeScreen(
                         uiState = uiState,
+                        allowSearchBackHandler = !showNowPlaying && subPage == SubPage.NONE && selectedAlbum == null,
                         onQueryChange = viewModel::updateSearchQuery,
                         onSelectTrack = ::selectTrack,
+                        onSelectSearchTrack = { tracks, index -> selectTrack(tracks, index, openPlayer = true) },
                         onEnqueueNext = viewModel::enqueueNext,
                         onToggleFavorite = viewModel::toggleFavorite,
                         onAddToPlaylist = { trackToAddToPlaylist = it },
@@ -829,7 +843,7 @@ private fun StarChordApp(
         )
     }
 
-    if (uiState.appUpdate.showPrompt && uiState.appUpdate.availableRelease != null) {
+    if (!uiState.showLaunchSplash && uiState.appUpdate.showPrompt && uiState.appUpdate.availableRelease != null) {
         AppUpdateDialog(
             updateState = uiState.appUpdate,
             onDismiss = viewModel::dismissUpdatePrompt,

@@ -29,6 +29,16 @@ data class SubsonicPingResult(
     val errorMessage: String? = null
 )
 
+data class SubsonicScanStatus(
+    val scanning: Boolean,
+    val count: Int,
+    val folderCount: Int = 0,
+    val lastScan: String = ""
+) {
+    /** Compact catalog version fingerprint that changes whenever songs are added, removed, or re-tagged. */
+    val catalogVersionKey: String get() = "$count|$folderCount|$lastScan"
+}
+
 data class SubsonicAlbumHeader(
     val id: String,
     val name: String,
@@ -154,6 +164,22 @@ object SubsonicProtocol {
 
     fun stableKeyForNavidromeSong(serverId: String, songId: String): String {
         return "${TrackSourceType.NAVIDROME_SUBSONIC.name}:$serverId:$songId"
+    }
+
+    /**
+     * Parses `getScanStatus.view` into Navidrome/OpenSubsonic's lightweight scan snapshot
+     * (`scanning`, `count`, `folderCount`, `lastScan`). Returns `null` on error or malformed JSON.
+     */
+    fun parseScanStatus(rawJson: String): SubsonicScanStatus? {
+        val root = extractEnvelope(rawJson) ?: return null
+        if (root["status"]?.jsonPrimitive?.content != "ok") return null
+        val obj = root["scanStatus"]?.jsonObject ?: return null
+        return SubsonicScanStatus(
+            scanning = obj["scanning"]?.jsonPrimitive?.booleanOrNull == true,
+            count = obj.intVal("count").coerceAtLeast(0),
+            folderCount = obj.intVal("folderCount").coerceAtLeast(0),
+            lastScan = obj.str("lastScan").orEmpty()
+        )
     }
 
     /**

@@ -2,6 +2,7 @@ package com.starchord.app.core.library
 
 import com.starchord.app.core.model.AlbumGroup
 import com.starchord.app.core.model.ArtistGroup
+import com.starchord.app.core.model.QueueState
 import com.starchord.app.core.model.Track
 import com.starchord.app.core.model.TrackSourceType
 import kotlinx.coroutines.CancellationException
@@ -453,6 +454,92 @@ object TrackLibraryEngine {
             key.startsWith(navidromePrefix) || key in serverTrackKeys
         }.toSet()
     }
+
+    /**
+     * Compares two snapshots of a remote server's catalog while ignoring volatile per-sync
+     * Subsonic stream auth salts (`s=`/`t=`) in [Track.uri], preventing redundant disk writes
+     * and UI rebuilds when nothing in the library actually changed.
+     */
+    fun hasServerCatalogChanged(previous: List<Track>, fetched: List<Track>): Boolean {
+        if (previous.size != fetched.size) return true
+        val prevMap = HashMap<String, TrackCatalogFingerprint>(previous.size)
+        for (track in previous) {
+            prevMap[track.stableKey] = track.catalogFingerprint()
+        }
+        if (prevMap.size != fetched.size) return true
+        for (track in fetched) {
+            val prevFp = prevMap[track.stableKey] ?: return true
+            if (prevFp != track.catalogFingerprint()) return true
+        }
+        return false
+    }
+
+    /**
+     * Refreshes metadata of tracks currently inside [queue] from the latest [trackMap] without
+     * mutating indices, shuffle order, or interrupting playback. Returns the original [queue]
+     * instance unchanged when no track metadata actually differs.
+     */
+    fun refreshQueueMetadata(queue: QueueState, trackMap: Map<String, Track>): QueueState {
+        if (queue.tracks.isEmpty() || trackMap.isEmpty()) return queue
+        var changed = false
+        val refreshed = queue.tracks.map { existing ->
+            val latest = trackMap[existing.stableKey]
+            if (latest != null && existing.catalogFingerprint() != latest.catalogFingerprint()) {
+                changed = true
+                latest
+            } else {
+                existing
+            }
+        }
+        return if (changed) queue.copy(tracks = refreshed) else queue
+    }
+
+    private fun Track.catalogFingerprint(): TrackCatalogFingerprint = TrackCatalogFingerprint(
+        stableKey = stableKey,
+        title = title,
+        artist = artist,
+        album = album,
+        // Navidrome stream URIs carry a fresh random Subsonic salt on every sync; exclude only that.
+        uri = if (sourceType == TrackSourceType.NAVIDROME_SUBSONIC) "" else uri,
+        durationMs = durationMs,
+        artworkUri = artworkUri,
+        mimeType = mimeType,
+        fileSuffix = fileSuffix,
+        sampleRateHz = sampleRateHz,
+        bitDepth = bitDepth,
+        bitrateKbps = bitrateKbps,
+        folderName = folderName,
+        remoteAlbumId = remoteAlbumId,
+        trackNumber = trackNumber,
+        year = year,
+        sourceSizeBytes = sourceSizeBytes,
+        genre = genre,
+        playCount = playCount,
+        sidecarLyricUri = sidecarLyricUri
+    )
+
+    private data class TrackCatalogFingerprint(
+        val stableKey: String,
+        val title: String,
+        val artist: String,
+        val album: String,
+        val uri: String,
+        val durationMs: Long,
+        val artworkUri: String?,
+        val mimeType: String?,
+        val fileSuffix: String?,
+        val sampleRateHz: Int,
+        val bitDepth: Int,
+        val bitrateKbps: Int,
+        val folderName: String,
+        val remoteAlbumId: String?,
+        val trackNumber: Int,
+        val year: Int,
+        val sourceSizeBytes: Long,
+        val genre: String,
+        val playCount: Int,
+        val sidecarLyricUri: String?
+    )
 
     private data class ScoredTrack(val track: Track, val score: Int)
 }

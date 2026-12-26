@@ -207,6 +207,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var scanJob: Job? = null
     private var lyricJob: Job? = null
     private var progressJob: Job? = null
+    private var foregroundSyncJob: Job? = null
     private var eqSaveJob: Job? = null
     private var updateDownloadJob: Job? = null
     private var dailyPickDaySeed: Long = 0L
@@ -219,6 +220,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var lastSavedPosMs = 0L
     private var transcodeSeekOffsetMs = 0L
     private var lastAutoSyncAtMs = 0L
+    private var lastForegroundProbeAtMs = 0L
+    private var lastStarredPollAtMs = 0L
+    private var lastWebDavPollAtMs = 0L
+    private var dismissedUpdateVersionCodeInSession = 0
+    private val lastObservedScanVersions = ConcurrentHashMap<String, String>()
     private var queueOnWifi: Boolean? = null
     private val connectivity = app.getSystemService(ConnectivityManager::class.java)
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -542,10 +548,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 // Refresh dynamic cloud library address & registration flags in background
                 refreshCloudPortalConfig(silent = true)
 
-                // Silent app update check with 12-hour cooldown
-                if (PortalProtocol.shouldRunAutoUpdateCheck(saved.lastUpdateCheckMs, System.currentTimeMillis())) {
-                    checkForAppUpdate(manual = false)
-                }
+                // Always check latest release silently on cold start; UI prompt waits for launch splash exit
+                checkForAppUpdate(manual = false)
             } finally {
                 _uiState.update { if (it.isInitializing) it.copy(isInitializing = false) else it }
             }
@@ -691,6 +695,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 serverId = serverId,
                 serverTracks = removedServerTracks
             )
+            lastObservedScanVersions.remove(serverId)
             RemoteAuthRegistry.updateServers(updatedServers)
 
             stateRepo.saveRemoteCatalog(remainingRemoteTracks)
@@ -730,7 +735,119 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val now = System.currentTimeMillis()
         if (!force && (now - lastAutoSyncAtMs) < AUTO_SYNC_RESUME_COOLDOWN_MS) return
         lastAutoSyncAtMs = now
+        lastForegroundProbeAtMs = now
+        lastStarredPollAtMs = now
+        if (enabledServers.any { it.type == RemoteServerType.WEBDAV }) {
+            lastWebDavPollAtMs = now
+        }
         enabledServers.forEach { syncRemoteServer(it.id, silent = true) }
+    }
+
+    /**
+     * Runs lightweight foreground-only change detection (Navidrome `getScanStatus.view` every 20s
+     * and periodic `getStarred2.view` heart reconciliation) and cancels immediately when backgrounded
+     * so there is zero background battery or network drain.
+     */
+    fun onAppForegroundChanged(inForeground: Boolean) {
+        if (!inForeground) {
+            foregroundSyncJob?.cancel()
+            foregroundSyncJob = null
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        if (!_uiState.value.isInitializing &&
+            PortalProtocol.shouldRunAutoUpdateCheck(
+                lastCheckMs = persistedCache.lastUpdateCheckMs,
+                nowMs = now,
+                cooldownMs = PortalProtocol.FOREGROUND_UPDATE_CHECK_COOLDOWN_MS
+            )
+        ) {
+            checkForAppUpdate(manual = false)
+        }
+
+        foregroundSyncJob?.cancel()
+        foregroundSyncJob = viewModelScope.launch {
+            if (!_uiState.value.isInitializing &&
+                (System.currentTimeMillis() - lastForegroundProbeAtMs) >= FOREGROUND_RESUME_PROBE_COOLDOWN_MS
+            ) {
+                pollRemoteServersLightweight(forceStarred = true)
+            }
+            while (isActive) {
+                delay(FOREGROUND_POLL_INTERVAL_MS)
+                if (!_uiState.value.isInitializing) {
+                    pollRemoteServersLightweight(forceStarred = false)
+                }
+            }
+        }
+    }
+
+    private suspend fun pollRemoteServersLightweight(forceStarred: Boolean) {
+        val state = _uiState.value
+        val enabledServers = state.remoteServers.filter { it.enabled }
+        if (enabledServers.isEmpty()) return
+
+        val now = System.currentTimeMillis()
+        lastForegroundProbeAtMs = now
+
+        val starredDue = forceStarred || (now - lastStarredPollAtMs) >= STARRED_POLL_INTERVAL_MS
+        val webDavDue = (now - lastWebDavPollAtMs) >= WEBDAV_FOREGROUND_POLL_MS
+        var polledStarred = false
+        var polledWebDav = false
+
+        for (server in enabledServers) {
+            if (server.id in _uiState.value.syncingServerIds) continue
+            when (server.type) {
+                RemoteServerType.NAVIDROME_SUBSONIC -> {
+                    val scanStatus = RemoteLibraryClient.fetchNavidromeScanStatus(server)
+                    if (scanStatus != null) {
+                        if (scanStatus.scanning) {
+                            // Server is mid-scan; wait for next tick so we sync the finished catalog.
+                            continue
+                        }
+                        val prevVersion = lastObservedScanVersions[server.id]
+                        val localServerCount = _uiState.value.remoteTracks.count { it.remoteServerId == server.id }
+                        val catalogChangedOnServer = if (prevVersion != null) {
+                            prevVersion != scanStatus.catalogVersionKey
+                        } else {
+                            scanStatus.count != localServerCount
+                        }
+                        lastObservedScanVersions[server.id] = scanStatus.catalogVersionKey
+                        if (catalogChangedOnServer) {
+                            syncRemoteServer(server.id, silent = true)
+                            continue
+                        }
+                    }
+
+                    if (starredDue) {
+                        polledStarred = true
+                        val starredIds = RemoteLibraryClient.fetchNavidromeStarredIds(server)
+                        if (starredIds != null) {
+                            val currentFavs = _uiState.value.favoriteKeys
+                            val updatedFavs = TrackLibraryEngine.mergeServerStarredFavorites(
+                                currentFavorites = currentFavs,
+                                serverId = server.id,
+                                serverStarredSongIds = starredIds
+                            )
+                            if (updatedFavs != currentFavs) {
+                                mutateAndSaveLightState { it.copy(favoriteKeys = updatedFavs) }
+                                rebuildCombinedLibrary(newFavoriteKeys = updatedFavs)
+                            }
+                        }
+                    }
+                }
+
+                RemoteServerType.WEBDAV -> {
+                    if (webDavDue) {
+                        polledWebDav = true
+                        syncRemoteServer(server.id, silent = true)
+                    }
+                }
+            }
+        }
+
+        if (polledStarred) lastStarredPollAtMs = now
+        if (polledWebDav) lastWebDavPollAtMs = now
     }
 
     fun syncRemoteServer(serverId: String, silent: Boolean = false) {
@@ -757,8 +874,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
 
+                // Snapshot scan status before fetching tracks so any scan finishing mid-sync is caught on the next tick.
+                val scanBeforeSync = if (server.type == RemoteServerType.NAVIDROME_SUBSONIC) {
+                    RemoteLibraryClient.fetchNavidromeScanStatus(server)
+                } else {
+                    null
+                }
+
                 val fetched = RemoteLibraryClient.syncServerTracks(server, isOnWifi = onWifi)
                 if (!guard.isCurrent(token)) return@launch
+
+                if (scanBeforeSync != null && !scanBeforeSync.scanning) {
+                    lastObservedScanVersions[serverId] = scanBeforeSync.catalogVersionKey
+                }
 
                 // Bidirectional Navidrome starred favorites pull: restore server-side hearts cleanly
                 val serverStarredIds = if (server.type == RemoteServerType.NAVIDROME_SUBSONIC) {
@@ -767,6 +895,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     null
                 }
                 if (!guard.isCurrent(token)) return@launch
+                if (serverStarredIds != null) {
+                    lastStarredPollAtMs = System.currentTimeMillis()
+                }
 
                 val currentFavs = _uiState.value.favoriteKeys
                 var mergedFavorites: Set<String>? = null
@@ -785,7 +916,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val prevServerTracks = _uiState.value.remoteTracks.filter { it.remoteServerId == serverId }
                 val prevKeys = prevServerTracks.map { it.stableKey }.toSet()
                 val addedCount = fetched.count { it.stableKey !in prevKeys }
-                val catalogChanged = prevServerTracks != fetched
+                val catalogChanged = TrackLibraryEngine.hasServerCatalogChanged(prevServerTracks, fetched)
 
                 if (silent && !catalogChanged && mergedFavorites == null) {
                     return@launch
@@ -1985,7 +2116,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     release = release,
                     currentVersionCode = BuildConfig.VERSION_CODE,
                     skippedVersionCode = persistedCache.skippedUpdateVersionCode,
-                    manualCheck = manual
+                    manualCheck = manual,
+                    dismissedInSessionVersionCode = dismissedUpdateVersionCodeInSession
                 )
                 _uiState.update {
                     val prev = it.appUpdate.availableRelease
@@ -2018,6 +2150,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissUpdatePrompt() {
         if (_uiState.value.appUpdate.isDownloading) return
+        val versionCode = _uiState.value.appUpdate.availableRelease?.versionCode ?: 0
+        if (versionCode > dismissedUpdateVersionCodeInSession) {
+            dismissedUpdateVersionCodeInSession = versionCode
+        }
         _uiState.update { it.copy(appUpdate = it.appUpdate.copy(showPrompt = false, errorMessage = null)) }
     }
 
@@ -2233,6 +2369,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
             val updatedFavs = merged.filter { it.stableKey in favKeys }
             val updatedRecents = cur.recentTrackKeys.mapNotNull { trackMap[it] }
+            val updatedQueue = TrackLibraryEngine.refreshQueueMetadata(cur.queueState, trackMap)
             cur.copy(
                 localTracks = newLocalTracks,
                 remoteTracks = newRemoteTracks,
@@ -2246,6 +2383,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 recentTracks = updatedRecents,
                 dailyPicks = updatedDailyPicks,
                 playlists = newPlaylists,
+                queueState = updatedQueue,
                 // A quality change may have arrived while the cache was being scanned.
                 remoteServers = newServers ?: cur.remoteServers,
                 allDiscoveredFolders = newDiscoveredFolders,
@@ -2592,6 +2730,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         persistPlaybackContextAsync()
         eqSaveJob?.cancel()
         progressJob?.cancel()
+        foregroundSyncJob?.cancel()
         scanJob?.cancel()
         lyricJob?.cancel()
         updateDownloadJob?.cancel()
@@ -2603,5 +2742,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         private const val AUTO_SYNC_RESUME_COOLDOWN_MS = 60_000L
+        private const val FOREGROUND_POLL_INTERVAL_MS = 20_000L
+        private const val FOREGROUND_RESUME_PROBE_COOLDOWN_MS = 10_000L
+        private const val STARRED_POLL_INTERVAL_MS = 60_000L
+        private const val WEBDAV_FOREGROUND_POLL_MS = 180_000L
     }
 }

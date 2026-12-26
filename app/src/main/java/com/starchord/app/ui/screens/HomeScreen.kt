@@ -80,6 +80,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -110,8 +111,10 @@ private val SearchQuickTags = listOf("Hi-Res", "FLAC", "WAV", "320kbps", "MP3", 
 @Composable
 fun HomeScreen(
     uiState: MusicUiState,
+    allowSearchBackHandler: Boolean = true,
     onQueryChange: (String) -> Unit,
     onSelectTrack: (List<Track>, Int) -> Unit,
+    onSelectSearchTrack: (List<Track>, Int) -> Unit = onSelectTrack,
     onEnqueueNext: (Track) -> Unit,
     onToggleFavorite: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
@@ -134,7 +137,7 @@ fun HomeScreen(
         onQueryChange("")
     }
 
-    BackHandler(enabled = showingSearch) { closeSearch() }
+    BackHandler(enabled = showingSearch && allowSearchBackHandler) { closeSearch() }
     MainTabPage(
         title = "发现",
         action = {
@@ -149,7 +152,7 @@ fun HomeScreen(
     ) {
         when {
             showingSearch -> SearchLibrary(
-                uiState, onQueryChange, onSelectTrack, onEnqueueNext, onToggleFavorite,
+                uiState, onQueryChange, onSelectSearchTrack, onEnqueueNext, onToggleFavorite,
                 onAddToPlaylist, onCacheTracksOffline
             )
             uiState.isInitializing -> Box(Modifier.fillMaxSize())
@@ -225,6 +228,8 @@ private fun SearchLibrary(
     onCacheTracksOffline: (String, List<Track>) -> Unit
 ) {
     val requester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { requester.requestFocus() }
 
     OutlinedTextField(
@@ -284,7 +289,11 @@ private fun SearchLibrary(
                 isPlaying = uiState.isPlaying,
                 isFavorite = track.stableKey in uiState.favoriteKeys,
                 isCachedOffline = track.stableKey in uiState.cachedTrackKeys,
-                onClick = { onSelectTrack(results, index) },
+                onClick = {
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                    onSelectTrack(results, index)
+                },
                 onEnqueueNext = { onEnqueueNext(track) },
                 onToggleFavorite = { onToggleFavorite(track) },
                 onAddToPlaylist = { onAddToPlaylist(track) },

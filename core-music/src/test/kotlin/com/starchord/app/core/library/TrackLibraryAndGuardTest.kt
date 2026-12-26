@@ -2,6 +2,8 @@ package com.starchord.app.core.library
 
 import com.starchord.app.core.model.AudioQualityResolver
 import com.starchord.app.core.model.AudioQualityTier
+import com.starchord.app.core.model.PlaybackMode
+import com.starchord.app.core.model.QueueState
 import com.starchord.app.core.model.Track
 import com.starchord.app.core.model.TrackSourceType
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -394,5 +396,68 @@ class TrackLibraryAndGuardTest {
             ),
             remaining
         )
+    }
+
+    @Test
+    fun `hasServerCatalogChanged ignores volatile Navidrome auth salts while detecting real metadata or song edits`() {
+        val prev = Track(
+            id = "sub_srv1_s1",
+            title = "晴天",
+            artist = "周杰伦",
+            album = "叶惠美",
+            uri = "http://host:4533/rest/stream.view?id=s1&s=saltA&t=tokA",
+            durationMs = 269_000L,
+            artworkUri = "http://host:4533/rest/getCoverArt.view?id=c1&s=stable",
+            sourceType = TrackSourceType.NAVIDROME_SUBSONIC,
+            remoteServerId = "srv1",
+            remoteSongId = "s1",
+            bitrateKbps = 1411,
+            sourceSizeBytes = 32_000_000L
+        )
+        val sameWithNewSalt = prev.copy(
+            uri = "http://host:4533/rest/stream.view?id=s1&s=saltB&t=tokB"
+        )
+        assertFalse(TrackLibraryEngine.hasServerCatalogChanged(listOf(prev), listOf(sameWithNewSalt)))
+
+        val editedTitle = sameWithNewSalt.copy(title = "晴天 (Live)")
+        assertTrue(TrackLibraryEngine.hasServerCatalogChanged(listOf(prev), listOf(editedTitle)))
+
+        val addedSong = prev.copy(id = "sub_srv1_s2", remoteSongId = "s2", title = "稻香")
+        assertTrue(TrackLibraryEngine.hasServerCatalogChanged(listOf(prev), listOf(sameWithNewSalt, addedSong)))
+    }
+
+    @Test
+    fun `refreshQueueMetadata updates re-tagged tracks in place without disturbing indices or salt-only diffs`() {
+        val original = Track(
+            id = "sub_srv1_s1",
+            title = "Old Title",
+            artist = "Old Artist",
+            album = "Album",
+            uri = "http://host:4533/rest/stream.view?id=s1&s=salt1",
+            sourceType = TrackSourceType.NAVIDROME_SUBSONIC,
+            remoteServerId = "srv1",
+            remoteSongId = "s1"
+        )
+        val queue = QueueState(
+            tracks = listOf(original),
+            currentIndex = 0,
+            mode = PlaybackMode.SHUFFLE,
+            shuffleOrder = listOf(0),
+            shufflePosition = 0
+        )
+
+        // Salt-only URI change must return the same queue without unnecessary state churn
+        val saltOnly = original.copy(uri = "http://host:4533/rest/stream.view?id=s1&s=salt2")
+        val unchanged = TrackLibraryEngine.refreshQueueMetadata(queue, mapOf(saltOnly.stableKey to saltOnly))
+        assertEquals(original, unchanged.tracks.single())
+
+        // Real metadata fix must update the queued track while keeping indices/shuffle intact
+        val fixed = saltOnly.copy(title = "稻香", artist = "周杰伦")
+        val refreshed = TrackLibraryEngine.refreshQueueMetadata(queue, mapOf(fixed.stableKey to fixed))
+        assertEquals("稻香", refreshed.tracks.single().title)
+        assertEquals("周杰伦", refreshed.tracks.single().artist)
+        assertEquals(0, refreshed.currentIndex)
+        assertEquals(listOf(0), refreshed.shuffleOrder)
+        assertEquals(0, refreshed.shufflePosition)
     }
 }
