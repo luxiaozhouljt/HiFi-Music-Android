@@ -83,7 +83,7 @@ import com.starchord.app.ui.theme.VinylColors
 import com.starchord.app.viewmodel.MusicUiState
 import java.util.UUID
 
-private enum class CloudAuthTab(val label: String) {
+internal enum class CloudAuthTab(val label: String) {
     LOGIN("登录账号"),
     REGISTER("注册新账号")
 }
@@ -666,7 +666,7 @@ private fun BuiltInCloudConnectCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CloudAccountSheet(
+internal fun CloudAccountSheet(
     initialTab: CloudAuthTab,
     config: CloudPortalConfig,
     initialUsername: String,

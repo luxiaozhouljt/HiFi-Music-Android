@@ -15,6 +15,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -86,6 +87,8 @@ import com.starchord.app.player.PlaybackServiceBridge
 import com.starchord.app.ui.components.MiniPlayerBar
 import com.starchord.app.ui.screens.AboutScreen
 import com.starchord.app.ui.screens.AlbumDetailScreen
+import com.starchord.app.ui.screens.CloudAccountSheet
+import com.starchord.app.ui.screens.CloudAuthTab
 import com.starchord.app.ui.screens.HomeScreen
 import com.starchord.app.ui.screens.LibraryScreen
 import com.starchord.app.ui.screens.LibraryViewTab
@@ -111,8 +114,11 @@ import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
 
+    private val musicViewModel: MusicViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splashScreen = installSplashScreen()
+        splashScreen.setKeepOnScreenCondition { musicViewModel.uiState.value.isInitializing }
         super.onCreate(savedInstanceState)
 
         enableEdgeToEdge(
@@ -122,7 +128,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             StarChordTheme {
-                StarChordApp()
+                StarChordApp(viewModel = musicViewModel)
             }
         }
     }
@@ -188,6 +194,7 @@ private fun StarChordApp(
     var showQueueSheet by remember { mutableStateOf(false) }
     var showEqualizerSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
+    var homeCloudAuthTab by remember { mutableStateOf<CloudAuthTab?>(null) }
     var showPlaybackSpeedSheet by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
     var showScanFilterDialog by remember { mutableStateOf(false) }
@@ -405,6 +412,10 @@ private fun StarChordApp(
                             openSubPage(SubPage.LIBRARY)
                         },
                         onRefreshDailyPicks = viewModel::refreshDailyPicks,
+                        onOpenCloudAuth = {
+                            viewModel.refreshCloudPortalConfig(silent = true)
+                            homeCloudAuthTab = CloudAuthTab.LOGIN
+                        },
                         onGoScanLocal = {
                             if (uiState.hasLocalPermission) {
                                 viewModel.scanLocalLibrary(showFeedback = true)
@@ -781,6 +792,28 @@ private fun StarChordApp(
                 onUnmeteredWifi = uiState.isOnWifi
             )
         }
+    }
+
+    homeCloudAuthTab?.let { initialTab ->
+        CloudAccountSheet(
+            initialTab = initialTab,
+            config = uiState.cloudPortalConfig,
+            initialUsername = uiState.managedCloudServer?.username.orEmpty(),
+            isSubmitting = uiState.isAuthenticatingCloud,
+            onDismiss = { homeCloudAuthTab = null },
+            onLogin = { user, pass, onDone ->
+                viewModel.loginBuiltInCloud(user, pass) { ok, msg ->
+                    if (ok) homeCloudAuthTab = null
+                    onDone(ok, msg)
+                }
+            },
+            onRegister = { user, pass, confirm, invite, onDone ->
+                viewModel.registerBuiltInCloud(user, pass, confirm, invite) { ok, msg ->
+                    if (ok) homeCloudAuthTab = null
+                    onDone(ok, msg)
+                }
+            }
+        )
     }
 
     if (uiState.appUpdate.showPrompt && uiState.appUpdate.availableRelease != null) {

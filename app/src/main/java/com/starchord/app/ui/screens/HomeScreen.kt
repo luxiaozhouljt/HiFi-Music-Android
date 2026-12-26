@@ -48,6 +48,8 @@ import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -118,6 +120,7 @@ fun HomeScreen(
     onOpenArtist: (String) -> Unit,
     onOpenAllArtists: () -> Unit,
     onRefreshDailyPicks: () -> Unit,
+    onOpenCloudAuth: () -> Unit,
     onGoScanLocal: () -> Unit,
     onGoRemoteServers: () -> Unit
 ) {
@@ -149,9 +152,12 @@ fun HomeScreen(
                 uiState, onQueryChange, onSelectTrack, onEnqueueNext, onToggleFavorite,
                 onAddToPlaylist, onCacheTracksOffline
             )
+            uiState.isInitializing -> Box(Modifier.fillMaxSize())
             uiState.allTracks.isEmpty() -> EmptyLibrary(
                 scanning = uiState.isScanningLocal,
                 syncing = uiState.syncingServerIds.isNotEmpty(),
+                hasConfiguredServer = uiState.remoteServers.isNotEmpty(),
+                onOpenCloudAuth = onOpenCloudAuth,
                 onGoScanLocal = onGoScanLocal,
                 onGoRemoteServers = onGoRemoteServers
             )
@@ -292,6 +298,8 @@ private fun SearchLibrary(
 private fun EmptyLibrary(
     scanning: Boolean,
     syncing: Boolean,
+    hasConfiguredServer: Boolean,
+    onOpenCloudAuth: () -> Unit,
     onGoScanLocal: () -> Unit,
     onGoRemoteServers: () -> Unit
 ) {
@@ -300,7 +308,7 @@ private fun EmptyLibrary(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        HeadphoneStar(Modifier.size(132.dp).rotate(-9f))
+        HeadphoneStar(Modifier.size(124.dp).rotate(-9f))
         Spacer(Modifier.height(16.dp))
         Text(
             text = when {
@@ -312,10 +320,76 @@ private fun EmptyLibrary(
             fontFamily = FontFamily.Serif,
             color = VinylColors.Ink
         )
-        Spacer(Modifier.height(20.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = onGoScanLocal, enabled = !scanning) { Text("扫描本机") }
-            OutlinedButton(onClick = onGoRemoteServers) { Text("远程曲库") }
+
+        if (scanning || syncing) {
+            Spacer(Modifier.height(16.dp))
+            CircularProgressIndicator(
+                modifier = Modifier.size(22.dp),
+                strokeWidth = 2.dp,
+                color = VinylColors.Accent
+            )
+        } else if (!hasConfiguredServer) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "登录内置云曲库，或导入本机音乐",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VinylColors.SecondaryInk,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(22.dp))
+            Button(
+                onClick = onOpenCloudAuth,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VinylColors.Accent,
+                    contentColor = VinylColors.OnAccent
+                ),
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier.widthIn(min = 228.dp).heightIn(min = 46.dp)
+            ) {
+                Text("登录 / 注册云曲库", fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = onGoScanLocal,
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text("扫描本机")
+                }
+                OutlinedButton(
+                    onClick = onGoRemoteServers,
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text("自定义服务器")
+                }
+            }
+        } else {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "可前往远程曲库同步，或扫描本机音乐",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VinylColors.SecondaryInk,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(20.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(
+                    onClick = onGoRemoteServers,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = VinylColors.Accent,
+                        contentColor = VinylColors.OnAccent
+                    ),
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text("管理远程曲库", fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = onGoScanLocal,
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text("扫描本机")
+                }
+            }
         }
     }
 }

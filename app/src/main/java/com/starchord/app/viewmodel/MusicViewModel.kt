@@ -117,6 +117,7 @@ data class AppUpdateUiState(
 }
 
 data class MusicUiState(
+    val isInitializing: Boolean = true,
     val localTracks: List<Track> = emptyList(),
     val remoteTracks: List<Track> = emptyList(),
     val importedTracks: List<Track> = emptyList(),
@@ -359,180 +360,190 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun initializeAppAndPlayer() {
         viewModelScope.launch {
-            val saved = stateRepo.load()
-            AudioCacheHolder.configureCacheLimit(saved.offlineCacheLimit)
-            RemoteAuthRegistry.updateServers(saved.remoteServers)
+            try {
+                val saved = stateRepo.load()
+                AudioCacheHolder.configureCacheLimit(saved.offlineCacheLimit)
+                RemoteAuthRegistry.updateServers(saved.remoteServers)
 
-            HardwareEqualizerManager.configureSavedSettings(
-                enabled = saved.eqEnabled,
-                presetIndex = saved.eqPresetIndex,
-                bandLevelsMb = saved.eqBandLevelsMb,
-                bassBoostEnabled = saved.bassBoostEnabled,
-                bassBoostStrength = saved.bassBoostStrength
-            )
-            PlaybackServiceBridge.setStereoBalance(saved.stereoBalance)
-
-            val restoredImported = saved.playlists.flatMap { it.importedTracks }.map(::repairTrackMetadata)
-            val restoredRemoteRaw = saved.remoteTracksCache
-            val restoredRemote = restoredRemoteRaw.map(::repairTrackMetadata)
-            val repairedRemoteCatalog = restoredRemote != restoredRemoteRaw
-            val merged = TrackLibraryEngine.deduplicate(restoredRemote + restoredImported)
-
-            // Migrate any pre-v4.0.2 salted Navidrome keys cleanly so existing user data survives upgrade
-            val migratedFavs = saved.favoriteKeys
-                .map { TrackLibraryEngine.migrateLegacyTrackKey(it, merged) }
-                .toSet()
-            val migratedRecents = saved.recentTrackKeys
-                .map { TrackLibraryEngine.migrateLegacyTrackKey(it, merged) }
-                .distinct()
-            val migratedOfflineKeys = saved.explicitOfflineTrackKeys
-                .map { TrackLibraryEngine.migrateLegacyTrackKey(it, merged) }
-                .toSet()
-            val migratedPlaylists = saved.playlists.map { pl ->
-                pl.copy(
-                    trackKeys = pl.trackKeys
-                        .map { TrackLibraryEngine.migrateLegacyTrackKey(it, merged) }
-                        .distinct()
+                HardwareEqualizerManager.configureSavedSettings(
+                    enabled = saved.eqEnabled,
+                    presetIndex = saved.eqPresetIndex,
+                    bandLevelsMb = saved.eqBandLevelsMb,
+                    bassBoostEnabled = saved.bassBoostEnabled,
+                    bassBoostStrength = saved.bassBoostStrength
                 )
-            }
-            val migratedLyrics = saved.customLyricsByTrackKey.entries.associate { (k, v) ->
-                TrackLibraryEngine.migrateLegacyTrackKey(k, merged) to v
-            }
-            val migratedCurrentKey = saved.currentTrackKey?.let {
-                TrackLibraryEngine.migrateLegacyTrackKey(it, merged)
-            }
+                PlaybackServiceBridge.setStereoBalance(saved.stereoBalance)
 
-            // Reconstruct persisted playback queue from compact queueTrackKeys + fallback local tracks
-            val lookupByKey = (merged + saved.queueTracks).associateBy { it.stableKey }
-            val initialQueueTracks = if (saved.queueTrackKeys.isNotEmpty()) {
-                saved.queueTrackKeys
+                val restoredImported = saved.playlists.flatMap { it.importedTracks }.map(::repairTrackMetadata)
+                val restoredRemoteRaw = saved.remoteTracksCache
+                val restoredRemote = restoredRemoteRaw.map(::repairTrackMetadata)
+                val repairedRemoteCatalog = restoredRemote != restoredRemoteRaw
+                val merged = TrackLibraryEngine.deduplicate(restoredRemote + restoredImported)
+
+                // Migrate any pre-v4.0.2 salted Navidrome keys cleanly so existing user data survives upgrade
+                val migratedFavs = saved.favoriteKeys
                     .map { TrackLibraryEngine.migrateLegacyTrackKey(it, merged) }
-                    .mapNotNull { lookupByKey[it] }
-            } else {
-                saved.queueTracks
-            }
-
-            val migratedState = saved.copy(
-                favoriteKeys = migratedFavs,
-                recentTrackKeys = migratedRecents,
-                explicitOfflineTrackKeys = migratedOfflineKeys,
-                playlists = migratedPlaylists,
-                customLyricsByTrackKey = migratedLyrics,
-                currentTrackKey = migratedCurrentKey,
-                remoteTracksCache = emptyList()
-            )
-            persistedCache = migratedState
-
-            if (saved.remoteTracksCache.isNotEmpty() || repairedRemoteCatalog) {
-                // Ensure split v3 files are populated on first launch after upgrade or mojibake repair
-                launch {
-                    runCatching { stateRepo.saveRemoteCatalog(restoredRemote) }
-                    runCatching { stateRepo.saveLightState(migratedState) }
+                    .toSet()
+                val migratedRecents = saved.recentTrackKeys
+                    .map { TrackLibraryEngine.migrateLegacyTrackKey(it, merged) }
+                    .distinct()
+                val migratedOfflineKeys = saved.explicitOfflineTrackKeys
+                    .map { TrackLibraryEngine.migrateLegacyTrackKey(it, merged) }
+                    .toSet()
+                val migratedPlaylists = saved.playlists.map { pl ->
+                    pl.copy(
+                        trackKeys = pl.trackKeys
+                            .map { TrackLibraryEngine.migrateLegacyTrackKey(it, merged) }
+                            .distinct()
+                    )
                 }
-            }
+                val migratedLyrics = saved.customLyricsByTrackKey.entries.associate { (k, v) ->
+                    TrackLibraryEngine.migrateLegacyTrackKey(k, merged) to v
+                }
+                val migratedCurrentKey = saved.currentTrackKey?.let {
+                    TrackLibraryEngine.migrateLegacyTrackKey(it, merged)
+                }
 
-            val cachedKeys = withContext(Dispatchers.IO) {
-                AudioCacheHolder.purgeUnrequestedAudioCache(app, migratedOfflineKeys)
-                AudioCacheHolder.findCachedTrackKeys(app, merged, migratedOfflineKeys)
-            }
+                // Reconstruct persisted playback queue from compact queueTrackKeys + fallback local tracks
+                val lookupByKey = (merged + saved.queueTracks).associateBy { it.stableKey }
+                val initialQueueTracks = if (saved.queueTrackKeys.isNotEmpty()) {
+                    saved.queueTrackKeys
+                        .map { TrackLibraryEngine.migrateLegacyTrackKey(it, merged) }
+                        .mapNotNull { lookupByKey[it] }
+                } else {
+                    saved.queueTracks
+                }
 
-            val startIdx = migratedCurrentKey?.let { savedKey ->
-                initialQueueTracks.indexOfFirst { it.stableKey == savedKey }.takeIf { it >= 0 }
-            } ?: 0
-
-            val initialQueue = if (initialQueueTracks.isNotEmpty()) {
-                queueEngine.setQueue(initialQueueTracks, startIndex = startIdx, mode = saved.playbackMode)
-            } else {
-                QueueState(mode = saved.playbackMode)
-            }
-
-            val initialPos = saved.lastPositionMs.coerceAtLeast(0L)
-            val initialDuration = initialQueue.currentTrack?.durationMs ?: 0L
-            val initialDerived = withContext(Dispatchers.Default) {
-                val map = merged.associateBy { it.stableKey }
-                val albs = TrackLibraryEngine.groupAlbums(merged)
-                val arts = TrackLibraryEngine.groupArtists(merged)
-                val favs = merged.filter { it.stableKey in migratedFavs }
-                val recs = migratedRecents.mapNotNull { map[it] }
-                listOf(map, albs, arts, favs, recs)
-            }
-            @Suppress("UNCHECKED_CAST")
-            val typedTrackMap = initialDerived[0] as Map<String, Track>
-            @Suppress("UNCHECKED_CAST")
-            val typedAlbums = initialDerived[1] as List<AlbumGroup>
-            @Suppress("UNCHECKED_CAST")
-            val typedArtists = initialDerived[2] as List<ArtistGroup>
-            @Suppress("UNCHECKED_CAST")
-            val typedFavTracks = initialDerived[3] as List<Track>
-            @Suppress("UNCHECKED_CAST")
-            val typedRecentTracks = initialDerived[4] as List<Track>
-            val initialDailyPicks = resolveOrBuildDailyPicks(
-                merged = merged,
-                trackMap = typedTrackMap,
-                recentKeys = migratedRecents,
-                favoriteKeys = migratedFavs,
-                playlists = migratedPlaylists,
-                forceRefresh = false
-            )
-
-            _playbackProgress.value = PlaybackProgressState(
-                positionMs = initialPos,
-                durationMs = initialDuration,
-                networkBytesPerSec = 0L
-            )
-
-            _uiState.update {
-                it.copy(
-                    remoteServers = saved.remoteServers,
-                    remoteTracks = restoredRemote,
-                    importedTracks = restoredImported,
-                    allTracks = merged,
-                    trackByKey = typedTrackMap,
-                    albums = typedAlbums,
-                    artists = typedArtists,
-                    searchResults = merged,
+                val migratedState = saved.copy(
+                    favoriteKeys = migratedFavs,
                     recentTrackKeys = migratedRecents,
-                    favoriteTracks = typedFavTracks,
-                    recentTracks = typedRecentTracks,
-                    dailyPicks = initialDailyPicks,
-                    queueState = initialQueue,
-                    playbackSpeed = saved.playbackSpeed.coerceIn(0.5f, 2.0f),
+                    explicitOfflineTrackKeys = migratedOfflineKeys,
+                    playlists = migratedPlaylists,
+                    customLyricsByTrackKey = migratedLyrics,
+                    currentTrackKey = migratedCurrentKey,
+                    remoteTracksCache = emptyList()
+                )
+                persistedCache = migratedState
+
+                if (saved.remoteTracksCache.isNotEmpty() || repairedRemoteCatalog) {
+                    // Ensure split v3 files are populated on first launch after upgrade or mojibake repair
+                    launch {
+                        runCatching { stateRepo.saveRemoteCatalog(restoredRemote) }
+                        runCatching { stateRepo.saveLightState(migratedState) }
+                    }
+                }
+
+                val startIdx = migratedCurrentKey?.let { savedKey ->
+                    initialQueueTracks.indexOfFirst { it.stableKey == savedKey }.takeIf { it >= 0 }
+                } ?: 0
+
+                val initialQueue = if (initialQueueTracks.isNotEmpty()) {
+                    queueEngine.setQueue(initialQueueTracks, startIndex = startIdx, mode = saved.playbackMode)
+                } else {
+                    QueueState(mode = saved.playbackMode)
+                }
+
+                val initialPos = saved.lastPositionMs.coerceAtLeast(0L)
+                val initialDuration = initialQueue.currentTrack?.durationMs ?: 0L
+                val initialDerived = withContext(Dispatchers.Default) {
+                    val map = merged.associateBy { it.stableKey }
+                    val albs = TrackLibraryEngine.groupAlbums(merged)
+                    val arts = TrackLibraryEngine.groupArtists(merged)
+                    val favs = merged.filter { it.stableKey in migratedFavs }
+                    val recs = migratedRecents.mapNotNull { map[it] }
+                    listOf(map, albs, arts, favs, recs)
+                }
+                @Suppress("UNCHECKED_CAST")
+                val typedTrackMap = initialDerived[0] as Map<String, Track>
+                @Suppress("UNCHECKED_CAST")
+                val typedAlbums = initialDerived[1] as List<AlbumGroup>
+                @Suppress("UNCHECKED_CAST")
+                val typedArtists = initialDerived[2] as List<ArtistGroup>
+                @Suppress("UNCHECKED_CAST")
+                val typedFavTracks = initialDerived[3] as List<Track>
+                @Suppress("UNCHECKED_CAST")
+                val typedRecentTracks = initialDerived[4] as List<Track>
+                val initialDailyPicks = resolveOrBuildDailyPicks(
+                    merged = merged,
+                    trackMap = typedTrackMap,
+                    recentKeys = migratedRecents,
                     favoriteKeys = migratedFavs,
                     playlists = migratedPlaylists,
-                    localMinDurationMs = saved.localMinDurationMs,
-                    excludedFolders = saved.excludedFolders,
-                    cachedTrackKeys = cachedKeys,
-                    offlineCacheQuality = saved.offlineCacheQuality,
-                    offlineCacheLimit = saved.offlineCacheLimit,
-                    feedbackEndpointUrl = saved.feedbackEndpointUrl,
-                    cloudPortalConfig = saved.cloudPortalConfig,
-                    stereoBalance = saved.stereoBalance.coerceIn(-1f, 1f),
-                    isOnWifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
+                    forceRefresh = false
                 )
-            }
 
-            initialQueue.currentTrack?.let { loadLyricsFor(it) }
-            refreshCacheStats()
+                _playbackProgress.value = PlaybackProgressState(
+                    positionMs = initialPos,
+                    durationMs = initialDuration,
+                    networkBytesPerSec = 0L
+                )
 
-            connectMediaController(
-                initialQueue = initialQueue,
-                restorePositionMs = initialPos,
-                restoreSpeed = saved.playbackSpeed.coerceAtLeast(0.5f).coerceAtMost(2.0f)
-            )
+                // Publish restored library immediately so SplashScreen dismisses straight into the populated Discovery feed
+                _uiState.update {
+                    it.copy(
+                        isInitializing = false,
+                        remoteServers = saved.remoteServers,
+                        remoteTracks = restoredRemote,
+                        importedTracks = restoredImported,
+                        allTracks = merged,
+                        trackByKey = typedTrackMap,
+                        albums = typedAlbums,
+                        artists = typedArtists,
+                        searchResults = merged,
+                        recentTrackKeys = migratedRecents,
+                        favoriteTracks = typedFavTracks,
+                        recentTracks = typedRecentTracks,
+                        dailyPicks = initialDailyPicks,
+                        queueState = initialQueue,
+                        playbackSpeed = saved.playbackSpeed.coerceIn(0.5f, 2.0f),
+                        favoriteKeys = migratedFavs,
+                        playlists = migratedPlaylists,
+                        localMinDurationMs = saved.localMinDurationMs,
+                        excludedFolders = saved.excludedFolders,
+                        cachedTrackKeys = migratedOfflineKeys,
+                        offlineCacheQuality = saved.offlineCacheQuality,
+                        offlineCacheLimit = saved.offlineCacheLimit,
+                        feedbackEndpointUrl = saved.feedbackEndpointUrl,
+                        cloudPortalConfig = saved.cloudPortalConfig,
+                        stereoBalance = saved.stereoBalance.coerceIn(-1f, 1f),
+                        isOnWifi = NetworkQualityDetector.isOnUnmeteredWifi(app)
+                    )
+                }
 
-            if (LocalMusicScanner.hasAudioPermission(app)) {
-                scanLocalLibrary(showFeedback = false)
-            }
-            if (saved.remoteServers.any { it.enabled }) {
-                autoSyncRemoteServers(force = true)
-            }
+                // Defer disk cache cleanup & stats scan so cold startup stays fast and glitch-free
+                launch {
+                    val cachedKeys = withContext(Dispatchers.IO) {
+                        AudioCacheHolder.purgeUnrequestedAudioCache(app, migratedOfflineKeys)
+                        AudioCacheHolder.findCachedTrackKeys(app, _uiState.value.allTracks, migratedOfflineKeys)
+                    }
+                    _uiState.update { it.copy(cachedTrackKeys = cachedKeys) }
+                    refreshCacheStats()
+                }
 
-            // Refresh dynamic cloud library address & registration flags in background
-            refreshCloudPortalConfig(silent = true)
+                initialQueue.currentTrack?.let { loadLyricsFor(it) }
 
-            // Silent app update check with 12-hour cooldown
-            if (PortalProtocol.shouldRunAutoUpdateCheck(saved.lastUpdateCheckMs, System.currentTimeMillis())) {
-                checkForAppUpdate(manual = false)
+                connectMediaController(
+                    initialQueue = initialQueue,
+                    restorePositionMs = initialPos,
+                    restoreSpeed = saved.playbackSpeed.coerceAtLeast(0.5f).coerceAtMost(2.0f)
+                )
+
+                if (LocalMusicScanner.hasAudioPermission(app)) {
+                    scanLocalLibrary(showFeedback = false)
+                }
+                if (saved.remoteServers.any { it.enabled }) {
+                    autoSyncRemoteServers(force = true)
+                }
+
+                // Refresh dynamic cloud library address & registration flags in background
+                refreshCloudPortalConfig(silent = true)
+
+                // Silent app update check with 12-hour cooldown
+                if (PortalProtocol.shouldRunAutoUpdateCheck(saved.lastUpdateCheckMs, System.currentTimeMillis())) {
+                    checkForAppUpdate(manual = false)
+                }
+            } finally {
+                _uiState.update { if (it.isInitializing) it.copy(isInitializing = false) else it }
             }
         }
     }
